@@ -198,5 +198,32 @@ class TestAgentLoadAndSwap(unittest.TestCase):
         self.assertFalse(bad_ok)
         self.assertGreaterEqual(len(bad_errs), 3)
 
+class TestAgentDiagnosticsV21(unittest.TestCase):
+
+    def test_ring_buffer_stats_reporting(self):
+        buf = agent.TelemetryRingBuffer(capacity=4)
+        empty_stats = buf.stats()
+        self.assertEqual(empty_stats["depth"], 0)
+        self.assertEqual(empty_stats["utilization_pct"], 0.0)
+
+        buf.push({"cpu": 55})
+        buf.push({"cpu": 65})
+        filled_stats = buf.stats()
+        self.assertEqual(filled_stats["capacity"], 4)
+        self.assertEqual(filled_stats["depth"], 2)
+        self.assertEqual(filled_stats["utilization_pct"], 50.0)
+        self.assertGreaterEqual(filled_stats["oldest_age_seconds"], 0.0)
+
+    @patch("agent.get_cpu_usage", return_value=12.0)
+    @patch("agent.get_memory_usage", return_value=(1000, 500))
+    @patch("agent.get_swap_usage", return_value=(2000, 500))
+    @patch("agent.get_disk_usage", return_value=(1000, 200))
+    @patch("agent.get_load_average", return_value={"load_1m": 0.5, "load_5m": 0.4, "load_15m": 0.3})
+    def test_v21_payload_fields_present(self, m_load, m_disk, m_swap, m_mem, m_cpu):
+        payload = agent.build_metrics_payload({"server_id": "srv-v21", "processes": []})
+        metrics = payload["metrics"]
+        self.assertEqual(metrics["swap_usage_percentage"], 25.0)
+        self.assertEqual(metrics["load_average"]["load_1m"], 0.5)
+
 if __name__ == "__main__":
     unittest.main()
