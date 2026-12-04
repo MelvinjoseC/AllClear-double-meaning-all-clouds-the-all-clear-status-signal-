@@ -273,6 +273,42 @@ export default function App() {
     }
   };
 
+  const handleAcknowledgeAlert = async (id: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/alerts/${id}/acknowledge`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        fetchData();
+        setSuccessMessage('Incident acknowledged.');
+        setTimeout(() => setSuccessMessage(null), 2500);
+      }
+    } catch {
+      setErrMessage('Failed to acknowledge incident.');
+    }
+  };
+
+  const handleResolveAlert = async (id: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/alerts/${id}/resolve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ resolution_note: 'Manually resolved from AllClear Radar UI' })
+      });
+      if (res.ok) {
+        fetchData();
+        setSuccessMessage('Incident marked as resolved.');
+        setTimeout(() => setSuccessMessage(null), 2500);
+      }
+    } catch {
+      setErrMessage('Failed to resolve incident.');
+    }
+  };
+
   const handleUpdateWhatsapp = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -610,7 +646,11 @@ export default function App() {
           )}
 
           {activeTab === 'history' && (
-            <AlertHistoryTable history={history} />
+            <AlertHistoryTable
+              history={history}
+              onAcknowledge={handleAcknowledgeAlert}
+              onResolve={handleResolveAlert}
+            />
           )}
 
           {activeTab === 'maintenance' && (

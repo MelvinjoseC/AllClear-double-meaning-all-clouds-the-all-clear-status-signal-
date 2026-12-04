@@ -1,12 +1,18 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle, Clock, Search, Filter } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, Search, Filter, UserCheck } from 'lucide-react';
 import { AlertHistory } from '../types';
 
 interface AlertHistoryTableProps {
   history: AlertHistory[];
+  onAcknowledge?: (id: string) => void;
+  onResolve?: (id: string) => void;
 }
 
-export const AlertHistoryTable: React.FC<AlertHistoryTableProps> = ({ history }) => {
+export const AlertHistoryTable: React.FC<AlertHistoryTableProps> = ({
+  history,
+  onAcknowledge,
+  onResolve,
+}) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterSeverity, setFilterSeverity] = useState<string>('all');
 
@@ -123,12 +129,49 @@ export const AlertHistoryTable: React.FC<AlertHistoryTableProps> = ({ history })
                         <span className="text-blue-400 text-xs font-semibold flex-shrink-0">💡 Suggested Step:</span>
                         <span className="text-xs text-gray-300">{alert.suggested_action}</span>
                       </div>
+                      {(alert.acknowledged_by || alert.resolution_note) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                          {alert.acknowledged_by && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                              <UserCheck className="w-3 h-3" />
+                              Ack by {alert.acknowledged_by}
+                            </span>
+                          )}
+                          {alert.resolution_note && (
+                            <span className="text-gray-400 italic">Note: {alert.resolution_note}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="text-right flex-shrink-0 text-[11px] text-gray-500 flex flex-col items-end">
-                    <span className="font-mono">{new Date(alert.starts_at).toLocaleTimeString()}</span>
-                    <span>{new Date(alert.starts_at).toLocaleDateString()}</span>
+                  <div className="text-right flex-shrink-0 text-[11px] text-gray-500 flex flex-col items-end gap-2">
+                    <div>
+                      <div className="font-mono">{new Date(alert.starts_at).toLocaleTimeString()}</div>
+                      <div>{new Date(alert.starts_at).toLocaleDateString()}</div>
+                    </div>
+                    {isFiring && (
+                      <div className="flex items-center gap-1.5">
+                        {onAcknowledge && !alert.acknowledged_by && (
+                          <button
+                            type="button"
+                            onClick={() => onAcknowledge(alert.id)}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-300 text-[11px] font-semibold transition-all"
+                          >
+                            Acknowledge
+                          </button>
+                        )}
+                        {onResolve && (
+                          <button
+                            type="button"
+                            onClick={() => onResolve(alert.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition-all"
+                          >
+                            Resolve
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
