@@ -16,6 +16,7 @@ import { ChannelSettingsModal } from './components/ChannelSettingsModal';
 import { PublicStatusModal } from './components/PublicStatusModal';
 import { AuditLogViewer } from './components/AuditLogViewer';
 import { MaintenanceWindowsView } from './components/MaintenanceWindowsView';
+import { ThresholdRulesModal } from './components/ThresholdRulesModal';
 
 const API_BASE = '/api';
 
@@ -42,6 +43,7 @@ export default function App() {
   const [showChannelModal, setShowChannelModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [showAuditModal, setShowAuditModal] = useState(false);
+  const [showThresholdsModal, setShowThresholdsModal] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(
     () => localStorage.getItem('allclear_sound') === 'true'
   );
@@ -483,6 +485,7 @@ export default function App() {
         onLogout={handleLogout}
         onOpenSettings={() => setShowSettingsModal(true)}
         onOpenAuditLogs={() => setShowAuditModal(true)}
+        onOpenThresholds={() => setShowThresholdsModal(true)}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
         firingCount={firingCount}
@@ -822,6 +825,14 @@ export default function App() {
         isOpen={showAuditModal}
         onClose={() => setShowAuditModal(false)}
         token={token || ''}
+      />
+
+      {/* Dynamic Metric Threshold Rules Modal */}
+      <ThresholdRulesModal
+        isOpen={showThresholdsModal}
+        onClose={() => setShowThresholdsModal(false)}
+        token={token || ''}
+        items={items}
       />
     </div>
   );
