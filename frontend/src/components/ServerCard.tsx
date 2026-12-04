@@ -94,6 +94,10 @@ export const ServerCard: React.FC<ServerCardProps> = ({
                 {item.cloud_provider || 'baremetal'}
               </span>
               <span>•</span>
+              <span className="uppercase text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                {item.environment || 'production'}
+              </span>
+              <span>•</span>
               <span className="font-mono text-[11px] text-gray-500">
                 Uptime: {item.uptime_percentage}%
               </span>
@@ -181,8 +185,58 @@ export const ServerCard: React.FC<ServerCardProps> = ({
           <span className="font-mono text-gray-300">
             {latest ? `${latest.network_tx_kbps} KB/s out` : '24.2 KB/s out'}
           </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="ml-2 p-1 rounded-lg text-gray-400 hover:text-white hover:bg-darkBorder/50 transition-all"
+            title={expanded ? 'Collapse telemetry drawer' : 'Expand telemetry drawer'}
+          >
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
         </div>
       </div>
+
+      {item.tags && item.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-darkBorder/50">
+          {item.tags.map((tag) => (
+            <span
+              key={tag}
+              className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0b0f19] text-gray-400 border border-darkBorder"
+            >
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {expanded && (
+        <div className="mt-4 pt-4 border-t border-darkBorder/70 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-3">
+            <div className="flex items-center justify-between text-gray-400 mb-1.5">
+              <span>Disk Saturation</span>
+              <span className="font-mono font-bold text-white">{diskPct}%</span>
+            </div>
+            <div className="w-full bg-darkBorder/40 h-1.5 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full ${
+                  diskPct > 85 ? 'bg-red-500' : diskPct > 70 ? 'bg-amber-500' : 'bg-purple-500'
+                }`}
+                style={{ width: `${Math.min(100, Math.max(4, diskPct))}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-3 flex items-center justify-between">
+            <div>
+              <span className="block text-gray-400">Block Disk I/O</span>
+              <span className="text-[10px] text-gray-500">Read / Write Throughput</span>
+            </div>
+            <span className="font-mono text-gray-200">
+              {latest ? `${latest.disk_read_kbps} / ${latest.disk_write_kbps} KB/s` : '18.4 / 9.1 KB/s'}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
