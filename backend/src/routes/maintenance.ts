@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import pool, { withTenantClient, adminQuery } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
+import { auditRequest } from '../middleware/audit';
+import { isValidUuid } from '../utils/validation';
 
 const router = Router();
 
@@ -75,9 +77,51 @@ router.post('/', authenticateToken, async (req: CustomRequest, res: Response) =>
       return dbRes.rows[0];
     });
 
+    await auditRequest(req, 'CREATE_MAINTENANCE_WINDOW', 'maintenance_window', created.id, {
+      name: created.name,
+      start_time: created.start_time,
+      end_time: created.end_time,
+    });
+
     return res.status(201).json({ message: 'Maintenance window scheduled successfully.', window: created });
   } catch (err) {
     console.error('Failed to create maintenance window:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PATCH /api/maintenance-windows/:id/toggle (Pause/resume a scheduled maintenance window)
+router.patch('/:id/toggle', authenticateToken, async (req: CustomRequest, res: Response) => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid maintenance window ID.' });
+  }
+
+  try {
+    const updated = await withTenantClient(user.tenantId, async (client) => {
+      const dbRes = await client.query(
+        `UPDATE maintenance_windows
+         SET is_active = NOT is_active
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+      return dbRes.rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Maintenance window not found or unauthorized.' });
+    }
+
+    await auditRequest(req, 'TOGGLE_MAINTENANCE_WINDOW', 'maintenance_window', id, {
+      is_active: updated.is_active,
+    });
+
+    return res.status(200).json({ status: 'success', window: updated });
+  } catch (err) {
+    console.error('Failed to toggle maintenance window:', err);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
@@ -86,6 +130,10 @@ router.post('/', authenticateToken, async (req: CustomRequest, res: Response) =>
 router.delete('/:id', authenticateToken, async (req: CustomRequest, res: Response) => {
   const user = req.user!;
   const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid maintenance window ID.' });
+  }
 
   try {
     const deleted = await withTenantClient(user.tenantId, async (client) => {
@@ -99,6 +147,10 @@ router.delete('/:id', authenticateToken, async (req: CustomRequest, res: Respons
     if (!deleted) {
       return res.status(404).json({ error: 'Maintenance window not found or unauthorized.' });
     }
+
+    await auditRequest(req, 'DELETE_MAINTENANCE_WINDOW', 'maintenance_window', id, {
+      name: deleted.name,
+    });
 
     return res.status(200).json({ message: 'Maintenance window removed.' });
   } catch (err) {
