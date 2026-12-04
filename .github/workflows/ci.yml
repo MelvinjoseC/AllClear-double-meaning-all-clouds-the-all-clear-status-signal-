@@ -54,9 +54,10 @@ jobs:
           cd frontend
           npm install
 
-      - name: Build React SPA
+      - name: Typecheck & Build React SPA
         run: |
           cd frontend
+          npx tsc --noEmit
           npm run build
 
   agent-ci:
@@ -79,6 +80,7 @@ jobs:
         run: |
           python agent/agent.py --version
           python agent/agent.py --dry-run
+          python agent/agent.py --dry-run --json | python -m json.tool > /dev/null
 
   helm-lint:
     name: Kubernetes Helm Chart Validation
