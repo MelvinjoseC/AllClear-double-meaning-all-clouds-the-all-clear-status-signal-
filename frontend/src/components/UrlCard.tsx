@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Globe, ShieldCheck, ShieldAlert, ShieldX, ExternalLink, Trash2, Clock, Activity } from 'lucide-react';
+import { Globe, ShieldCheck, ShieldAlert, ShieldX, ExternalLink, Trash2, Activity, RefreshCw } from 'lucide-react';
 import { MonitoredItem, SslCertInfo } from '../types';
 
 interface UrlCardProps {
@@ -10,6 +10,26 @@ interface UrlCardProps {
 
 export const UrlCard: React.FC<UrlCardProps> = ({ item, onDelete, token }) => {
   const [ssl, setSsl] = useState<SslCertInfo | null>(null);
+  const [refreshingSsl, setRefreshingSsl] = useState(false);
+
+  const handleRefreshSsl = async () => {
+    if (!item.url) return;
+    setRefreshingSsl(true);
+    try {
+      const res = await fetch(`/api/monitored-items/${item.id}/ssl/refresh`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.cert) setSsl(data.cert);
+      }
+    } catch {
+      // Ignore transient refresh failures
+    } finally {
+      setRefreshingSsl(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -61,6 +81,9 @@ export const UrlCard: React.FC<UrlCardProps> = ({ item, onDelete, token }) => {
               >
                 {item.status}
               </span>
+              <span className="uppercase text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                {item.environment || 'production'}
+              </span>
             </div>
 
             {item.url && (
@@ -77,13 +100,26 @@ export const UrlCard: React.FC<UrlCardProps> = ({ item, onDelete, token }) => {
           </div>
         </div>
 
-        <button
-          onClick={() => onDelete(item.id, item.name)}
-          title="Delete Monitor"
-          className="p-2 text-gray-400 hover:text-red-400 hover:bg-darkBorder/40 rounded-xl transition-all"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {item.url && item.url.startsWith('https://') && (
+            <button
+              type="button"
+              onClick={handleRefreshSsl}
+              disabled={refreshingSsl}
+              title="Re-probe TLS/SSL Certificate"
+              className="p-2 text-gray-400 hover:text-blue-400 hover:bg-darkBorder/40 rounded-xl transition-all"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshingSsl ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button
+            onClick={() => onDelete(item.id, item.name)}
+            title="Delete Monitor"
+            className="p-2 text-gray-400 hover:text-red-400 hover:bg-darkBorder/40 rounded-xl transition-all"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Prober Metrics & SSL Status */}
@@ -163,6 +199,19 @@ export const UrlCard: React.FC<UrlCardProps> = ({ item, onDelete, token }) => {
           )}
         </div>
       </div>
+
+      {item.tags && item.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-darkBorder/50">
+          {item.tags.map((tag) => (
+            <span
+              key={tag}
+              className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0b0f19] text-gray-400 border border-darkBorder"
+            >
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
