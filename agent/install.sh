@@ -5,9 +5,9 @@
 # Setup steps:
 # 1. Parse command line flags (--url, --token, --server-id, etc.)
 # 2. Verify dependencies (python3, openssl, systemd)
-# 3. Create low-privilege 'cloudmon-agent' user and 'cloudmon' group
-# 4. Copy agent script to /usr/local/bin/cloudmon-agent.py
-# 5. Write configuration to /etc/cloudmon-agent.conf (chmod 600)
+# 3. Create low-privilege 'allclear-agent' user and 'allclear' group
+# 4. Copy agent script to /usr/local/bin/allclear-agent.py
+# 5. Write configuration to /etc/allclear-agent.conf (chmod 600)
 # 6. Install and enable systemd service unit
 # ==============================================================================
 
@@ -15,7 +15,7 @@ set -e
 
 # Ensure script is run as root
 if [ "$EUID" -ne 0 ]; then
-    echo -e "[\e[31mCloudMon-Error\e[0m] This installer must be run as root. Please run with sudo." >&2
+    echo -e "[\e[31mAllClear-Error\e[0m] This installer must be run as root. Please run with sudo." >&2
     exit 1
 fi
 
@@ -26,11 +26,11 @@ PROCESSES_LIST="[]"
 
 # Helper to log messages
 log() {
-    echo -e "[\e[32mCloudMon-Setup\e[0m] $1"
+    echo -e "[\e[32mAllClear-Setup\e[0m] $1"
 }
 
 log_err() {
-    echo -e "[\e[31mCloudMon-Error\e[0m] $1" >&2
+    echo -e "[\e[31mAllClear-Error\e[0m] $1" >&2
 }
 
 # Parse options
@@ -76,7 +76,7 @@ done
 # Basic Validation
 if [ -z "$API_URL" ] || [ -z "$TOKEN" ] || [ -z "$SERVER_ID" ]; then
     # If parameters not provided, try to read from existing config if available
-    if [ -f "/etc/cloudmon-agent.conf" ]; then
+    if [ -f "/etc/allclear-agent.conf" ] || [ -f "/etc/cloudmon-agent.conf" ]; then
         log "Configuration arguments omitted. Attempting to use existing configuration..."
     else
         log_err "Missing required parameters: --url, --token, and --server-id are mandatory."
@@ -96,43 +96,43 @@ if ! command -v systemctl &> /dev/null; then
     exit 1
 fi
 
-# 1. Create system group 'cloudmon'
-if ! getent group cloudmon > /dev/null; then
-    log "Creating system group 'cloudmon'..."
-    groupadd -r cloudmon
+# 1. Create system group 'allclear'
+if ! getent group allclear > /dev/null; then
+    log "Creating system group 'allclear'..."
+    groupadd -r allclear
 else
-    log "System group 'cloudmon' already exists."
+    log "System group 'allclear' already exists."
 fi
 
-# 2. Create system user 'cloudmon-agent' (low privilege, no shell)
-if ! getent passwd cloudmon-agent > /dev/null; then
-    log "Creating system user 'cloudmon-agent'..."
-    useradd -r -s /bin/false -g cloudmon -c "CloudMon Agent User" cloudmon-agent
+# 2. Create system user 'allclear-agent' (low privilege, no shell)
+if ! getent passwd allclear-agent > /dev/null; then
+    log "Creating system user 'allclear-agent'..."
+    useradd -r -s /bin/false -g allclear -c "AllClear Agent User" allclear-agent
 else
-    log "System user 'cloudmon-agent' already exists."
+    log "System user 'allclear-agent' already exists."
 fi
 
 # 3. Copy/Deploy the Python Agent script to /usr/local/bin
-log "Deploying agent script to /usr/local/bin/cloudmon-agent.py..."
+log "Deploying agent script to /usr/local/bin/allclear-agent.py..."
 # If running locally from git monorepo, copy the local file. Otherwise download.
 SCRIPT_SOURCE="$(dirname "$0")/agent.py"
 if [ -f "$SCRIPT_SOURCE" ]; then
-    cp "$SCRIPT_SOURCE" /usr/local/bin/cloudmon-agent.py
+    cp "$SCRIPT_SOURCE" /usr/local/bin/allclear-agent.py
 else
     # In production, the portal will host the raw python agent file to curl down
     log_err "Local agent.py not found at $SCRIPT_SOURCE. Please ensure script runs inside the agent/ directory."
     exit 1
 fi
 
-chmod 750 /usr/local/bin/cloudmon-agent.py
-chown cloudmon-agent:cloudmon /usr/local/bin/cloudmon-agent.py
+chmod 750 /usr/local/bin/allclear-agent.py
+chown allclear-agent:allclear /usr/local/bin/allclear-agent.py
 
-# 4. Generate /etc/cloudmon-agent.conf securely
-log "Writing configuration to /etc/cloudmon-agent.conf..."
+# 4. Generate /etc/allclear-agent.conf securely
+log "Writing configuration to /etc/allclear-agent.conf..."
 # If parameters were not passed, we load existing values
 if [ -n "$API_URL" ]; then
     # Generate JSON config
-    cat <<EOF > /etc/cloudmon-agent.conf
+    cat <<EOF > /etc/allclear-agent.conf
 {
   "api_url": "$API_URL",
   "token": "$TOKEN",
@@ -144,27 +144,28 @@ if [ -n "$API_URL" ]; then
 EOF
 fi
 
-chmod 600 /etc/cloudmon-agent.conf
-chown cloudmon-agent:cloudmon /etc/cloudmon-agent.conf
+chmod 600 /etc/allclear-agent.conf
+chown allclear-agent:allclear /etc/allclear-agent.conf
 
 # 5. Create systemd service unit file
 log "Creating systemd service file..."
-cat <<EOF > /etc/systemd/system/cloudmon-agent.service
+cat <<EOF > /etc/systemd/system/allclear-agent.service
 [Unit]
-Description=CloudMon Client Monitoring Agent
+Description=AllClear Multi-Cloud Observability Agent
 After=network.target
-Documentation=https://github.com/google/cloudmon
+Documentation=https://github.com/MelvinjoseC/AllClear-double-meaning-all-clouds-the-all-clear-status-signal-
 
 [Service]
 Type=simple
-User=cloudmon-agent
-Group=cloudmon
-ExecStart=/usr/bin/python3 /usr/local/bin/cloudmon-agent.py
+User=allclear-agent
+Group=allclear
+ExecStart=/usr/bin/python3 /usr/local/bin/allclear-agent.py
 Restart=on-failure
 RestartSec=15s
 # Minimal privilege environment overrides
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
+NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
@@ -173,9 +174,9 @@ EOF
 # 6. Load, enable and start service unit
 log "Activating systemd service..."
 systemctl daemon-reload
-systemctl enable cloudmon-agent.service
-systemctl restart cloudmon-agent.service
+systemctl enable allclear-agent.service
+systemctl restart allclear-agent.service
 
 log "\e[32mInstallation completed successfully!\e[0m"
 log "The agent is running and will report metrics every ${CHECK_INTERVAL}s."
-log "Status check: systemctl status cloudmon-agent"
+log "Status check: systemctl status allclear-agent"
