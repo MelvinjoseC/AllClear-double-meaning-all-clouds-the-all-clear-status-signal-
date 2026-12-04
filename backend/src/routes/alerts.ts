@@ -2,7 +2,9 @@ import { Router, Request, Response } from 'express';
 import pool, { adminQuery, withTenantClient } from '../db';
 import { sendAlert, AlertNotification, translateAlert } from '../services/notifier';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
+import { auditRequest } from '../middleware/audit';
 import { isItemInMaintenance } from './maintenance';
+import { isValidUuid } from '../utils/validation';
 
 const router = Router();
 
@@ -200,6 +202,85 @@ router.get('/history', authenticateToken, async (req: CustomRequest, res: Respon
     return res.status(200).json(history);
   } catch (err) {
     console.error('Failed to get alert history:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/alerts/:id/acknowledge (Acknowledge an active incident)
+router.post('/:id/acknowledge', authenticateToken, async (req: CustomRequest, res: Response) => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid alert ID format.' });
+  }
+
+  try {
+    const updated = await withTenantClient(user.tenantId, async (client) => {
+      const dbRes = await client.query(
+        `UPDATE alert_history
+         SET acknowledged_by = $1,
+             acknowledged_at = NOW()
+         WHERE id = $2
+         RETURNING *`,
+        [user.email, id]
+      );
+      return dbRes.rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Incident not found or unauthorized.' });
+    }
+
+    await auditRequest(req, 'ACKNOWLEDGE_INCIDENT', 'alert', id, {
+      alert_name: updated.alert_name,
+    });
+
+    return res.status(200).json({ status: 'success', alert: updated });
+  } catch (err) {
+    console.error('Failed to acknowledge alert:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/alerts/:id/resolve (Manually resolve an incident with optional resolution note)
+router.post('/:id/resolve', authenticateToken, async (req: CustomRequest, res: Response) => {
+  const user = req.user!;
+  const { id } = req.params;
+  const { resolution_note } = req.body || {};
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid alert ID format.' });
+  }
+
+  try {
+    const updated = await withTenantClient(user.tenantId, async (client) => {
+      const dbRes = await client.query(
+        `UPDATE alert_history
+         SET status = 'resolved',
+             ends_at = COALESCE(ends_at, NOW()),
+             acknowledged_by = COALESCE(acknowledged_by, $1),
+             acknowledged_at = COALESCE(acknowledged_at, NOW()),
+             resolution_note = $2
+         WHERE id = $3
+         RETURNING *`,
+        [user.email, resolution_note ? String(resolution_note).slice(0, 500) : null, id]
+      );
+      return dbRes.rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Incident not found or unauthorized.' });
+    }
+
+    await auditRequest(req, 'RESOLVE_INCIDENT', 'alert', id, {
+      alert_name: updated.alert_name,
+      resolution_note: updated.resolution_note,
+    });
+
+    return res.status(200).json({ status: 'success', alert: updated });
+  } catch (err) {
+    console.error('Failed to resolve alert:', err);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
