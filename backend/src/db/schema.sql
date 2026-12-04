@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS alert_history (
     suggested_action TEXT NOT NULL,
     starts_at TIMESTAMP WITH TIME ZONE NOT NULL,
     ends_at TIMESTAMP WITH TIME ZONE,
+    acknowledged_by VARCHAR(255),
+    acknowledged_at TIMESTAMP WITH TIME ZONE,
+    resolution_note TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -71,9 +74,22 @@ CREATE TABLE IF NOT EXISTS ssl_certificates (
     valid_from TIMESTAMP WITH TIME ZONE,
     valid_to TIMESTAMP WITH TIME ZONE,
     days_remaining INT,
+    protocol VARCHAR(32),
+    cipher VARCHAR(128),
+    sans TEXT[] DEFAULT '{}',
+    security_grade VARCHAR(4),
     status VARCHAR(50) NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'expiring_soon', 'expired', 'error')),
     last_checked_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Idempotent column migrations for existing v1.x / v2.0 installations
+ALTER TABLE alert_history ADD COLUMN IF NOT EXISTS acknowledged_by VARCHAR(255);
+ALTER TABLE alert_history ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE alert_history ADD COLUMN IF NOT EXISTS resolution_note TEXT;
+ALTER TABLE ssl_certificates ADD COLUMN IF NOT EXISTS protocol VARCHAR(32);
+ALTER TABLE ssl_certificates ADD COLUMN IF NOT EXISTS cipher VARCHAR(128);
+ALTER TABLE ssl_certificates ADD COLUMN IF NOT EXISTS sans TEXT[] DEFAULT '{}';
+ALTER TABLE ssl_certificates ADD COLUMN IF NOT EXISTS security_grade VARCHAR(4);
 
 -- 7. Maintenance Windows Table (Suppresses alerts during planned downtime)
 CREATE TABLE IF NOT EXISTS maintenance_windows (

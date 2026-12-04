@@ -11,9 +11,9 @@ const pool = new Pool({
   database: process.env.DB_NAME || 'cloudmon',
   user: process.env.DB_USER || 'cloudmon_user',
   password: process.env.DB_PASS || 'cloudmon_pass_change_me',
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  max: parseInt(process.env.DB_MAX_CONNECTIONS || '20'),
+  idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT_MS || '30000'),
+  connectionTimeoutMillis: parseInt(process.env.DB_CONN_TIMEOUT_MS || '2000'),
 });
 
 export async function initDb() {
