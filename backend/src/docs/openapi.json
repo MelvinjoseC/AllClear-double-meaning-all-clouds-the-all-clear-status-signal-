@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "AllClear Observability API",
-    "version": "2.0.0",
-    "description": "Enterprise-grade multi-cloud observability, telemetry ingestion, dynamic thresholds, and status signal platform."
+    "version": "2.1.0",
+    "description": "Enterprise-grade multi-cloud observability, telemetry ingestion, dynamic thresholds, readiness scoring, and status signal platform."
   },
   "servers": [
     {
@@ -140,6 +140,113 @@
         "responses": {
           "200": { "description": "Paginated audit events log." }
         }
+      }
+    },
+    "/api/audit-logs/export": {
+      "get": {
+        "summary": "Export Tenant Compliance Audit Trail (CSV or JSON)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["json", "csv"] } }
+        ],
+        "responses": {
+          "200": { "description": "Exported audit records." }
+        }
+      }
+    },
+    "/api/slo/summary": {
+      "get": {
+        "summary": "Operational Readiness Score, SLO Availability, and MTTR Summary",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Readiness score, cloud breakdown, and 30-day MTTR." }
+        }
+      }
+    },
+    "/api/channels": {
+      "get": {
+        "summary": "List Configured Notification Channels",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Configured channels list." } }
+      },
+      "post": {
+        "summary": "Create Notification Channel Integration",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "201": { "description": "Channel created." } }
+      }
+    },
+    "/api/channels/{id}/test": {
+      "post": {
+        "summary": "Send Live Diagnostic Alert Ping to Channel",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Test delivery attempted." } }
+      }
+    },
+    "/api/agent/thresholds/rules": {
+      "get": {
+        "summary": "List Dynamic Metric Alert Threshold Rules",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Custom rules and platform defaults." } }
+      },
+      "post": {
+        "summary": "Create Dynamic Metric Threshold Rule",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "201": { "description": "Threshold rule created." } }
+      }
+    },
+    "/api/agent/install.sh": {
+      "get": {
+        "summary": "Download Parameterized AllClear Linux Agent Installer Script",
+        "parameters": [
+          { "name": "token", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "server_id", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Bash installation script." } }
+      }
+    },
+    "/api/alerts/{id}/acknowledge": {
+      "post": {
+        "summary": "Acknowledge an Active Incident",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Incident acknowledged." } }
+      }
+    },
+    "/api/alerts/{id}/resolve": {
+      "post": {
+        "summary": "Manually Resolve an Incident with Resolution Note",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Incident resolved." } }
+      }
+    },
+    "/api/maintenance-windows": {
+      "get": {
+        "summary": "List Scheduled Maintenance Windows",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Maintenance windows list." } }
+      },
+      "post": {
+        "summary": "Schedule Maintenance Window",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "201": { "description": "Maintenance window scheduled." } }
+      }
+    },
+    "/api/monitored-items/{id}/ssl/refresh": {
+      "post": {
+        "summary": "Force Live TLS Handshake & Grade Inspection",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "TLS metadata refreshed." } }
       }
     },
     "/api/public/status/{tenantId}": {
