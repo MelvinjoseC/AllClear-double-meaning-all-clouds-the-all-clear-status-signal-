@@ -8,6 +8,13 @@ import pool, { withTenantClient, adminQuery } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
 import { inspectSslCertificate } from '../services/sslProber';
 import { auditRequest } from '../middleware/audit';
+import {
+  VALID_CLOUD_PROVIDERS,
+  VALID_ENVIRONMENTS,
+  isValidUuid,
+  sanitizeTags,
+  validateExternalUrl,
+} from '../utils/validation';
 
 const router = Router();
 const TARGETS_FILE = process.env.PROMETHEUS_TARGETS_FILE || '/etc/prometheus/blackbox_targets.json';
@@ -83,11 +90,21 @@ router.post('/', authenticateToken, async (req: CustomRequest, res: Response) =>
     return res.status(400).json({ error: 'Invalid monitoring type.' });
   }
 
-  const validCloudProviders = ['aws', 'gcp', 'azure', 'digitalocean', 'baremetal', 'other'];
-  const provider = validCloudProviders.includes(cloud_provider) ? cloud_provider : 'other';
+  const provider = (VALID_CLOUD_PROVIDERS as readonly string[]).includes(cloud_provider)
+    ? cloud_provider
+    : 'other';
 
-  const validEnvironments = ['production', 'staging', 'development'];
-  const env = validEnvironments.includes(environment) ? environment : 'production';
+  const env = (VALID_ENVIRONMENTS as readonly string[]).includes(environment)
+    ? environment
+    : 'production';
+  const cleanTags = sanitizeTags(tags);
+
+  if (type === 'url') {
+    const urlCheck = validateExternalUrl(url);
+    if (!urlCheck.valid) {
+      return res.status(400).json({ error: urlCheck.error });
+    }
+  }
 
   // 1. Enforce Starter Tier Limits
   try {
@@ -123,7 +140,7 @@ router.post('/', authenticateToken, async (req: CustomRequest, res: Response) =>
       const itemRes = await client.query(
         `INSERT INTO monitored_items (tenant_id, type, name, url, cloud_provider, environment, tags, status, last_checked_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING *`,
-        [user.tenantId, type, name, type === 'url' ? url : null, provider, env, tags, type === 'url' ? 'green' : 'red'] // Servers start as red until agent checks in
+        [user.tenantId, type, name, type === 'url' ? url : null, provider, env, cleanTags, type === 'url' ? 'green' : 'red'] // Servers start as red until agent checks in
       );
       const item = itemRes.rows[0];
 
@@ -239,10 +256,20 @@ router.patch('/:id/tags', authenticateToken, async (req: CustomRequest, res: Res
   const { id } = req.params;
   const { tags = [], environment } = req.body;
 
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid monitored item ID format.' });
+  }
+
+  if (environment && !(VALID_ENVIRONMENTS as readonly string[]).includes(environment)) {
+    return res.status(400).json({ error: 'Invalid environment. Must be production, staging, or development.' });
+  }
+
+  const cleanTags = sanitizeTags(tags);
+
   try {
     const updated = await withTenantClient(user.tenantId, async (client) => {
       let query = 'UPDATE monitored_items SET tags = $1';
-      const params: any[] = [tags];
+      const params: any[] = [cleanTags];
 
       if (environment) {
         params.push(environment);
@@ -252,13 +279,18 @@ router.patch('/:id/tags', authenticateToken, async (req: CustomRequest, res: Res
       params.push(id);
       query += ` WHERE id = $${params.length} RETURNING *`;
 
-      const res = await client.query(query, params);
-      return res.rows[0];
+      const dbRes = await client.query(query, params);
+      return dbRes.rows[0];
     });
 
     if (!updated) {
       return res.status(404).json({ error: 'Item not found or unauthorized.' });
     }
+
+    await auditRequest(req, 'UPDATE_MONITORED_ITEM_TAGS', updated.type, updated.id, {
+      tags: cleanTags,
+      environment: updated.environment,
+    });
 
     return res.status(200).json({ status: 'success', item: updated });
   } catch (err) {
