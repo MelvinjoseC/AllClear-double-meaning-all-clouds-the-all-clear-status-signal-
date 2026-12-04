@@ -39,6 +39,7 @@ async function runAsyncTest(name, fn) {
   const { evaluateMetricsThresholds, DEFAULT_THRESHOLDS } = require('../backend/dist/services/thresholdEngine');
   const { validateExternalUrl, isValidUuid, sanitizeTags } = require('../backend/dist/utils/validation');
   const { computeReadinessScore, computeMttrSeconds } = require('../backend/dist/services/readiness');
+  const { escapeCsvCell, formatAuditLogsCsv } = require('../backend/dist/routes/audit');
 
   // 1. Alert Webhook Translation Tests
   runTest('Alert Translation - HostHighCpu', () => {
@@ -373,5 +374,27 @@ async function runAsyncTest(name, fn) {
     assert.strictEqual(breaches.some((b) => b.alertName === 'HostTcpSocketExhaustion' && b.severity === 'critical'), true);
   });
 
-  console.log('\n🚀 All backend test suites passed successfully with zero failures!\n');
+  // 12. Audit Log RFC 4180 CSV Export Tests
+  runTest('Audit Export - RFC 4180 CSV Escaping and Header Structure', () => {
+    assert.strictEqual(escapeCsvCell('hello, "world"'), '"hello, ""world"""');
+    const csv = formatAuditLogsCsv([
+      {
+        id: 'audit-1',
+        created_at: '2026-12-04T03:00:00.000Z',
+        actor_email: 'ops@allclear.io',
+        action: 'CREATE_MONITORED_ITEM',
+        resource_type: 'server',
+        resource_id: 'srv-1',
+        ip_address: '10.0.0.1',
+        details: { name: 'prod, web' },
+      },
+    ]);
+    const lines = csv.trim().split('\n');
+    assert.strictEqual(lines.length, 2);
+    assert.ok(lines[0].startsWith('id,created_at,actor_email'));
+    assert.ok(lines[1].includes('ops@allclear.io'));
+    assert.ok(lines[1].includes('""prod, web""'));
+  });
+
+  console.log('\n🚀 All 21 backend test assertions passed successfully with zero failures!\n');
 })();
