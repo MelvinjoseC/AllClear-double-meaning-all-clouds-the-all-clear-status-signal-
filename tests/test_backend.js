@@ -37,6 +37,7 @@ async function runAsyncTest(name, fn) {
   } = require('../backend/dist/services/notifier');
   const { inspectSslCertificate, calculateSslSecurityGrade } = require('../backend/dist/services/sslProber');
   const { evaluateMetricsThresholds, DEFAULT_THRESHOLDS } = require('../backend/dist/services/thresholdEngine');
+  const { validateExternalUrl, isValidUuid, sanitizeTags } = require('../backend/dist/utils/validation');
 
   // 1. Alert Webhook Translation Tests
   runTest('Alert Translation - HostHighCpu', () => {
@@ -299,5 +300,23 @@ async function runAsyncTest(name, fn) {
     assert.strictEqual(calculateSslSecurityGrade(true, 25, 'TLSv1.2'), 'A');
   });
 
-  console.log('\n🚀 All 14 backend test suites passed successfully with zero failures!\n');
+  // 9. SSRF URL Validation & Metadata Sanitization Tests
+  runTest('SSRF Guard - Blocks Localhost, Metadata IP, and Invalid Schemes', () => {
+    assert.strictEqual(validateExternalUrl('https://status.example.com/health').valid, true);
+    assert.strictEqual(validateExternalUrl('http://169.254.169.254/latest/meta-data/').valid, false);
+    assert.strictEqual(validateExternalUrl('http://127.0.0.1:8080/internal').valid, false);
+    assert.strictEqual(validateExternalUrl('http://10.0.1.25/admin').valid, false);
+    assert.strictEqual(validateExternalUrl('ftp://files.example.com').valid, false);
+    assert.strictEqual(validateExternalUrl('https://user:pass@example.com').valid, false);
+    assert.strictEqual(validateExternalUrl('http://127.0.0.1:8080', { allowPrivate: true }).valid, true);
+  });
+
+  runTest('Validation - UUID Format and Tag Sanitization', () => {
+    assert.strictEqual(isValidUuid('00000000-0000-4000-8000-000000000001'), true);
+    assert.strictEqual(isValidUuid('not-a-uuid'), false);
+    const cleaned = sanitizeTags(['  Prod ', 'AWS-East', 'prod', 'bad!@#tag', '']);
+    assert.deepStrictEqual(cleaned, ['prod', 'aws-east', 'badtag']);
+  });
+
+  console.log('\n🚀 All backend test suites passed successfully with zero failures!\n');
 })();
