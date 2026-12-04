@@ -13,6 +13,7 @@ import maintenanceRoutes from './routes/maintenance';
 import statusPageRoutes from './routes/statusPage';
 import auditRoutes from './routes/audit';
 import channelRoutes from './routes/channels';
+import sloRoutes from './routes/slo';
 import config from './config';
 import { CustomRequest } from './middleware/auth';
 
@@ -210,6 +211,7 @@ app.use('/api/agent', agentRoutes);
 app.use('/api/maintenance-windows', maintenanceRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/channels', channelRoutes);
+app.use('/api/slo', sloRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/public', statusPageRoutes);
 app.use('/internal/alerts', alertRoutes); // Mounted as internal-only
@@ -237,22 +239,24 @@ async function seedDemoData() {
       "INSERT INTO tenants (id, name, whatsapp_number) VALUES ('00000000-0000-0000-0000-000000000001', 'Acme Retail Corp', '+14155238886')"
     );
 
-    // 2. Demo User Creation
+    // 2. Demo User Creation (supports demo@allclear.io and admin@techcorp.com quick demo)
     const passHash = await bcrypt.hash('password123', 10);
     await adminQuery(
       `INSERT INTO users (id, tenant_id, email, password_hash)
-       VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'demo@cloudmon.io', $1)`,
+       VALUES
+       ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'demo@allclear.io', $1),
+       ('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000001', 'admin@techcorp.com', $1)`,
       [passHash]
     );
 
     // 3. Monitored Nodes (AWS Instance + Azure VM + 2 Web URLs)
     await adminQuery(
-      `INSERT INTO monitored_items (id, tenant_id, type, name, url, status, last_checked_at, uptime_percentage)
+      `INSERT INTO monitored_items (id, tenant_id, type, name, url, cloud_provider, environment, tags, status, last_checked_at, uptime_percentage)
        VALUES 
-       ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'server', 'aws-ec2-prod-web', NULL, 'green', NOW(), 99.98),
-       ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'server', 'azure-vm-db-replica', NULL, 'yellow', NOW(), 99.23),
-       ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'url', 'shared-hosting-website', 'http://httpbin.org/status/200', 'green', NOW(), 100.00),
-       ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'url', 'marketing-blog', 'http://httpbin.org/status/500', 'red', NOW(), 98.45)`
+       ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'server', 'aws-ec2-prod-web', NULL, 'aws', 'production', ARRAY['edge','nginx','primary'], 'green', NOW(), 99.98),
+       ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'server', 'azure-vm-db-replica', NULL, 'azure', 'production', ARRAY['database','mysql'], 'yellow', NOW(), 99.23),
+       ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'url', 'shared-hosting-website', 'http://httpbin.org/status/200', 'gcp', 'production', ARRAY['public','web'], 'green', NOW(), 100.00),
+       ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'url', 'marketing-blog', 'http://httpbin.org/status/500', 'digitalocean', 'staging', ARRAY['marketing','cms'], 'red', NOW(), 98.45)`
     );
 
     // 4. Secure Hashed Tokens for agent authentication simulation

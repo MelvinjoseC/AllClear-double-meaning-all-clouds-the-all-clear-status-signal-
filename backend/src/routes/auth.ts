@@ -3,6 +3,7 @@ import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import pool, { adminQuery } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
+import { recordAuditLog } from '../middleware/audit';
 import config from '../config';
 
 const router = Router();
@@ -10,10 +11,17 @@ const JWT_SECRET = config.auth.jwtSecret;
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
-  const { email, password, companyName } = req.body;
+  const rawEmail = req.body?.email;
+  const password = req.body?.password;
+  const companyName = req.body?.companyName;
 
-  if (!email || !password || !companyName) {
+  if (!rawEmail || !password || !companyName) {
     return res.status(400).json({ error: 'All fields are required.' });
+  }
+
+  const email = String(rawEmail).trim().toLowerCase();
+  if (String(password).length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
   }
 
   const client = await pool.connect();
@@ -52,6 +60,10 @@ router.post('/register', async (req, res) => {
       { expiresIn: '24h' }
     );
 
+    await recordAuditLog(tenantId, email, 'USER_REGISTERED', 'tenant', tenantId, {
+      companyName,
+    });
+
     return res.status(201).json({
       token,
       user: { id: userId, email, tenantId, companyName }
@@ -67,11 +79,14 @@ router.post('/register', async (req, res) => {
 
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+  const rawEmail = req.body?.email;
+  const password = req.body?.password;
 
-  if (!email || !password) {
+  if (!rawEmail || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
+
+  const email = String(rawEmail).trim().toLowerCase();
 
   try {
     // Call the SECURITY DEFINER function to bypass RLS for email lookup
@@ -103,6 +118,9 @@ router.post('/login', async (req, res) => {
       JWT_SECRET,
       { expiresIn: '24h' }
     );
+
+    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+    await recordAuditLog(dbUser.tenant_id, dbUser.email, 'USER_LOGIN', 'user', dbUser.id, {}, clientIp);
 
     return res.status(200).json({
       token,
