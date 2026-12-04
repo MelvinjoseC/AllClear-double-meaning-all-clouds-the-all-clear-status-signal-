@@ -12,6 +12,7 @@ import alertRoutes from './routes/alerts';
 import maintenanceRoutes from './routes/maintenance';
 import statusPageRoutes from './routes/statusPage';
 import auditRoutes from './routes/audit';
+import channelRoutes from './routes/channels';
 import config from './config';
 import { CustomRequest } from './middleware/auth';
 
@@ -208,6 +209,7 @@ app.use('/api/monitored-items', monitoredRoutes);
 app.use('/api/agent', agentRoutes);
 app.use('/api/maintenance-windows', maintenanceRoutes);
 app.use('/api/audit-logs', auditRoutes);
+app.use('/api/channels', channelRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/public', statusPageRoutes);
 app.use('/internal/alerts', alertRoutes); // Mounted as internal-only
