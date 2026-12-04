@@ -54,6 +54,18 @@ class TelemetryRingBuffer:
     def is_empty(self):
         return len(self.buffer) == 0
 
+    def stats(self):
+        """Returns diagnostic summary of buffer capacity, current depth, and oldest sample age."""
+        oldest_age = 0.0
+        if self.buffer:
+            oldest_age = max(0.0, round(time.time() - self.buffer[0]["buffered_at"], 2))
+        return {
+            "capacity": self.capacity,
+            "depth": len(self.buffer),
+            "utilization_pct": round((len(self.buffer) / self.capacity) * 100.0, 1) if self.capacity > 0 else 0.0,
+            "oldest_age_seconds": oldest_age,
+        }
+
 def calculate_jitter_backoff(retry_delay, max_delay=300):
     """Calculates exponential backoff with full jitter to avoid thundering herds."""
     jittered = retry_delay * (0.8 + random.random() * 0.4) # ±20% jitter
@@ -599,6 +611,7 @@ def main():
     parser.add_argument("-v", "--version", action="store_true", help="Show agent version and environment details.")
     parser.add_argument("-c", "--config", type=str, default=None, help="Path to custom configuration file.")
     parser.add_argument("--dry-run", action="store_true", help="Collect one metrics sample and print to stdout without submitting.")
+    parser.add_argument("--json", action="store_true", help="Emit pure machine-readable JSON output in --dry-run mode.")
     parser.add_argument("--once", action="store_true", help="Collect and submit metrics exactly once, then exit.")
     parser.add_argument("--test-config", action="store_true", help="Validate configuration file and test HTTPS API connectivity.")
     parser.add_argument("--interval", type=int, default=None, help="Override check interval in seconds.")
@@ -610,22 +623,24 @@ def main():
         sys.exit(0)
 
     if args.dry_run:
-        log_info("Executing dry-run metrics collection...")
+        if not args.json:
+            log_info("Executing dry-run metrics collection...")
         mock_cfg = {"server_id": "dry-run-preview-host", "processes": ["nginx", "postgres", "redis"]}
         if args.config and os.path.exists(args.config):
             try:
                 mock_cfg = load_config(args.config)
             except Exception:
                 pass
-        elif os.path.exists(CONFIG_PATH):
+        elif os.path.exists(resolve_config_path()):
             try:
-                mock_cfg = load_config(CONFIG_PATH)
+                mock_cfg = load_config()
             except Exception:
                 pass
 
         payload = build_metrics_payload(mock_cfg)
         print(json.dumps(payload, indent=2))
-        log_info("Dry-run completed successfully.")
+        if not args.json:
+            log_info("Dry-run completed successfully.")
         sys.exit(0)
 
     config = load_config(args.config)
