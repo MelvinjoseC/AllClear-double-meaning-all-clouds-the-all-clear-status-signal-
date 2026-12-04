@@ -6,7 +6,7 @@ import https from 'https';
 import * as fs from 'fs';
 import pool, { withTenantClient, adminQuery } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
-import { inspectSslCertificate } from '../services/sslProber';
+import { inspectSslCertificate, SslCertInfo } from '../services/sslProber';
 import { auditRequest } from '../middleware/audit';
 import {
   VALID_CLOUD_PROVIDERS,
@@ -51,6 +51,48 @@ function probeUrl(targetUrl: string): Promise<{ ok: boolean; error?: string; sta
       resolve({ ok: false, error: 'Malformed URL scheme. Must be http:// or https://' });
     }
   });
+}
+
+/**
+ * Persists full TLS inspection metadata (protocol, cipher, SANs, grade) into ssl_certificates.
+ */
+async function upsertSslCertificate(
+  queryFn: (sql: string, params: any[]) => Promise<any>,
+  tenantId: string,
+  monitoredItemId: string,
+  cert: SslCertInfo
+): Promise<void> {
+  await queryFn(
+    `INSERT INTO ssl_certificates
+      (tenant_id, monitored_item_id, domain, issuer, valid_from, valid_to, days_remaining, protocol, cipher, sans, security_grade, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     ON CONFLICT (monitored_item_id) DO UPDATE
+     SET domain = EXCLUDED.domain,
+         issuer = EXCLUDED.issuer,
+         valid_from = EXCLUDED.valid_from,
+         valid_to = EXCLUDED.valid_to,
+         days_remaining = EXCLUDED.days_remaining,
+         protocol = EXCLUDED.protocol,
+         cipher = EXCLUDED.cipher,
+         sans = EXCLUDED.sans,
+         security_grade = EXCLUDED.security_grade,
+         status = EXCLUDED.status,
+         last_checked_at = NOW()`,
+    [
+      tenantId,
+      monitoredItemId,
+      cert.domain,
+      cert.issuer,
+      cert.valid_from,
+      cert.valid_to,
+      cert.days_remaining,
+      cert.protocol || null,
+      cert.cipher || null,
+      cert.sans || [],
+      cert.security_grade || null,
+      cert.status,
+    ]
+  );
 }
 
 // Helper to write all monitored URLs across all tenants to the Blackbox config file
@@ -171,21 +213,11 @@ router.post('/', authenticateToken, async (req: CustomRequest, res: Response) =>
         inspectSslCertificate(url).then(async (sslRes) => {
           if (sslRes.success && sslRes.certInfo) {
             try {
-              await adminQuery(
-                `INSERT INTO ssl_certificates (tenant_id, monitored_item_id, domain, issuer, valid_from, valid_to, days_remaining, status)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                 ON CONFLICT (monitored_item_id) DO UPDATE
-                 SET issuer = EXCLUDED.issuer, valid_to = EXCLUDED.valid_to, days_remaining = EXCLUDED.days_remaining, status = EXCLUDED.status, last_checked_at = NOW()`,
-                [
-                  user.tenantId,
-                  result.item.id,
-                  sslRes.certInfo.domain,
-                  sslRes.certInfo.issuer,
-                  sslRes.certInfo.valid_from,
-                  sslRes.certInfo.valid_to,
-                  sslRes.certInfo.days_remaining,
-                  sslRes.certInfo.status
-                ]
+              await upsertSslCertificate(
+                (sql, params) => adminQuery(sql, params),
+                user.tenantId,
+                result.item.id,
+                sslRes.certInfo
               );
             } catch (err) {
               console.error('[SSL Registration Error] Failed to cache certificate:', err);
@@ -395,13 +427,18 @@ router.post('/:id/ssl/refresh', authenticateToken, async (req: CustomRequest, re
 
     const cert = sslRes.certInfo;
     await withTenantClient(user.tenantId, async (client) => {
-      await client.query(
-        `INSERT INTO ssl_certificates (tenant_id, monitored_item_id, domain, issuer, valid_from, valid_to, days_remaining, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (monitored_item_id) DO UPDATE
-         SET issuer = EXCLUDED.issuer, valid_to = EXCLUDED.valid_to, days_remaining = EXCLUDED.days_remaining, status = EXCLUDED.status, last_checked_at = NOW()`,
-        [user.tenantId, id, cert.domain, cert.issuer, cert.valid_from, cert.valid_to, cert.days_remaining, cert.status]
+      await upsertSslCertificate(
+        (sql, params) => client.query(sql, params),
+        user.tenantId,
+        id,
+        cert
       );
+    });
+
+    await auditRequest(req, 'REFRESH_SSL_CERTIFICATE', 'url', id, {
+      domain: cert.domain,
+      grade: cert.security_grade,
+      days_remaining: cert.days_remaining,
     });
 
     return res.status(200).json({ message: 'SSL certificate refreshed successfully.', cert });
