@@ -164,5 +164,39 @@ class TestTelemetryRingBuffer(unittest.TestCase):
             self.assertGreaterEqual(delay, 8.0) # 10 * 0.8
             self.assertLessEqual(delay, 12.0)   # 10 * 1.2
 
+class TestAgentLoadAndSwap(unittest.TestCase):
+
+    @patch("builtins.open", new_callable=mock_open, read_data="1.25 0.90 0.75 2/214 4521\n")
+    def test_load_average_parsing(self, mock_file):
+        load = agent.get_load_average()
+        self.assertEqual(load["load_1m"], 1.25)
+        self.assertEqual(load["load_5m"], 0.90)
+        self.assertEqual(load["load_15m"], 0.75)
+
+    @patch("builtins.open", new_callable=mock_open, read_data="SwapTotal:       2097152 kB\nSwapFree:        1048576 kB\n")
+    def test_swap_usage_parsing(self, mock_file):
+        total, used = agent.get_swap_usage()
+        self.assertEqual(total, 2097152 * 1024)
+        self.assertEqual(used, 1048576 * 1024)
+
+    def test_validate_config_schema(self):
+        ok, errs = agent.validate_config({
+            "api_url": "https://allclear.example.com/api/agent/report",
+            "token": "agent_123",
+            "server_id": "srv-1",
+            "check_interval": 30,
+        })
+        self.assertTrue(ok)
+        self.assertEqual(errs, [])
+
+        bad_ok, bad_errs = agent.validate_config({
+            "api_url": "http://insecure.example.com/api/agent/report",
+            "token": "",
+            "server_id": "srv-1",
+            "check_interval": 2,
+        })
+        self.assertFalse(bad_ok)
+        self.assertGreaterEqual(len(bad_errs), 3)
+
 if __name__ == "__main__":
     unittest.main()
