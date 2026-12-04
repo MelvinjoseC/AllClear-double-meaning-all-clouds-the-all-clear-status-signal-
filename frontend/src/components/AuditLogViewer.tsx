@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Clock, User, Filter, RefreshCw, X, CheckCircle, AlertTriangle } from 'lucide-react';
+import { Shield, Clock, User, Filter, RefreshCw, X, Download } from 'lucide-react';
 import { AuditLogEntry } from '../types';
 
 interface AuditLogViewerProps {
@@ -42,6 +42,26 @@ export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ isOpen, onClose,
 
   if (!isOpen) return null;
 
+  const handleExport = async (format: 'csv' | 'json') => {
+    try {
+      const res = await fetch(`/api/audit-logs/export?format=${format}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `allclear-audit-logs.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export audit logs:', err);
+    }
+  };
+
   const getActionBadgeColor = (action: string) => {
     if (action.includes('CREATE')) return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
     if (action.includes('DELETE') || action.includes('REVOKE')) return 'bg-red-500/10 text-red-400 border-red-500/20';
@@ -80,25 +100,49 @@ export const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ isOpen, onClose,
           </div>
         </div>
 
-        {/* Filter Controls */}
-        <div className="flex items-center gap-3 mb-4 flex-shrink-0">
-          <div className="flex items-center gap-2 bg-[#0b0f19] border border-darkBorder rounded-xl px-3 py-1.5 text-xs text-gray-400">
-            <Filter className="w-3.5 h-3.5 text-gray-500" />
-            <span>Action Filter:</span>
-            <select
-              value={filterAction}
-              onChange={(e) => setFilterAction(e.target.value)}
-              className="bg-transparent text-white focus:outline-none cursor-pointer"
-            >
-              <option value="">All Events</option>
-              <option value="CREATE_MONITORED_ITEM">Create Monitor</option>
-              <option value="DELETE_MONITORED_ITEM">Delete Monitor</option>
-              <option value="REVOKE_AGENT_TOKEN">Revoke Agent</option>
-            </select>
+        {/* Filter & Export Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 bg-[#0b0f19] border border-darkBorder rounded-xl px-3 py-1.5 text-xs text-gray-400">
+              <Filter className="w-3.5 h-3.5 text-gray-500" />
+              <span>Action Filter:</span>
+              <select
+                value={filterAction}
+                onChange={(e) => setFilterAction(e.target.value)}
+                className="bg-transparent text-white focus:outline-none cursor-pointer"
+              >
+                <option value="">All Events</option>
+                <option value="CREATE_MONITORED_ITEM">Create Monitor</option>
+                <option value="DELETE_MONITORED_ITEM">Delete Monitor</option>
+                <option value="UPDATE_MONITORED_ITEM_TAGS">Update Tags</option>
+                <option value="CREATE_THRESHOLD_RULE">Create Threshold</option>
+                <option value="ACKNOWLEDGE_INCIDENT">Acknowledge Incident</option>
+                <option value="USER_LOGIN">User Login</option>
+              </select>
+            </div>
+            <span className="text-xs text-gray-500 font-mono">
+              {logs.length} event{logs.length === 1 ? '' : 's'} recorded
+            </span>
           </div>
-          <span className="text-xs text-gray-500 font-mono">
-            {logs.length} event{logs.length === 1 ? '' : 's'} recorded
-          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleExport('csv')}
+              className="px-3 py-1.5 rounded-xl bg-[#0b0f19] hover:bg-darkBorder border border-darkBorder text-xs text-gray-300 hover:text-white flex items-center gap-1.5 transition-all"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport('json')}
+              className="px-3 py-1.5 rounded-xl bg-[#0b0f19] hover:bg-darkBorder border border-darkBorder text-xs text-gray-300 hover:text-white flex items-center gap-1.5 transition-all"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-400" />
+              <span>Export JSON</span>
+            </button>
+          </div>
         </div>
 
         {/* Logs Table */}
