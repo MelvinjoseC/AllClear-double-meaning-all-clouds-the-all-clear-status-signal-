@@ -15,6 +15,7 @@ import { AlertHistoryTable } from './components/AlertHistoryTable';
 import { ChannelSettingsModal } from './components/ChannelSettingsModal';
 import { PublicStatusModal } from './components/PublicStatusModal';
 import { AuditLogViewer } from './components/AuditLogViewer';
+import { MaintenanceWindowsView } from './components/MaintenanceWindowsView';
 
 const API_BASE = '/api';
 
@@ -493,7 +494,11 @@ export default function App() {
         <header className="h-16 border-b border-darkBorder px-8 flex items-center justify-between bg-[#0d1322]/80 backdrop-blur-md sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <span className="text-sm font-bold text-white tracking-tight">
-              {activeTab === 'dashboard' ? 'Multi-Cloud Observability' : 'Incident Log & Resolution History'}
+              {activeTab === 'dashboard'
+                ? 'Multi-Cloud Observability'
+                : activeTab === 'maintenance'
+                ? 'Scheduled Maintenance Windows'
+                : 'Incident Log & Resolution History'}
             </span>
             <span className="text-gray-600">•</span>
             <span className="text-xs text-gray-400 font-mono">
@@ -603,6 +608,10 @@ export default function App() {
 
           {activeTab === 'history' && (
             <AlertHistoryTable history={history} />
+          )}
+
+          {activeTab === 'maintenance' && (
+            <MaintenanceWindowsView token={token || ''} items={items} />
           )}
         </div>
       </main>
