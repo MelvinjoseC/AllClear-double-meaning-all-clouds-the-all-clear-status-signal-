@@ -346,5 +346,32 @@ async function runAsyncTest(name, fn) {
     assert.strictEqual(mttr, 900); // Average of 600s and 1200s
   });
 
+  // 11. Threshold Rule Precedence & Network/Socket Breach Tests
+  runTest('Dynamic Thresholds - Node Override Precedence and Socket Saturation', () => {
+    const rules = [
+      { monitored_item_id: null, metric_name: 'cpu', warning_threshold: 70, critical_threshold: 85, is_enabled: true },
+      { monitored_item_id: 'node-1', metric_name: 'cpu', warning_threshold: 92, critical_threshold: 98, is_enabled: true },
+    ];
+
+    const breaches = evaluateMetricsThresholds(
+      {
+        cpu_usage_percentage: 88,
+        memory_usage_percentage: 40,
+        disk_usage_percentage: 40,
+        network_rx_errors: 30,
+        network_tx_errors: 25,
+        tcp_connections: { total: 5500 },
+      },
+      'high-throughput-node',
+      rules
+    );
+
+    // CPU 88% should NOT breach because node-specific rule (92/98) overrides tenant default (70/85)
+    assert.strictEqual(breaches.some((b) => b.metricName === 'cpu'), false);
+    // Network errors = 55 (>= 50 critical) and TCP connections = 5500 (>= 5000 critical)
+    assert.strictEqual(breaches.some((b) => b.alertName === 'HostNetworkPacketDrops' && b.severity === 'critical'), true);
+    assert.strictEqual(breaches.some((b) => b.alertName === 'HostTcpSocketExhaustion' && b.severity === 'critical'), true);
+  });
+
   console.log('\n🚀 All backend test suites passed successfully with zero failures!\n');
 })();
