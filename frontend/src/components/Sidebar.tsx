@@ -1,6 +1,6 @@
 import React from 'react';
 import { 
-  Shield, Activity, Clock, Settings, LogOut, Globe, Bell, Calendar, Volume2, VolumeX
+  Shield, Activity, Clock, Settings, LogOut, Globe, Bell, Calendar, Volume2, VolumeX, SlidersHorizontal, Sun, Moon
 } from 'lucide-react';
 import { User } from '../types';
 
@@ -11,8 +11,11 @@ interface SidebarProps {
   onLogout: () => void;
   onOpenSettings: () => void;
   onOpenAuditLogs?: () => void;
+  onOpenThresholds?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
   firingCount: number;
 }
 
@@ -23,8 +26,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLogout,
   onOpenSettings,
   onOpenAuditLogs,
+  onOpenThresholds,
   soundEnabled = false,
   onToggleSound,
+  theme = 'dark',
+  onToggleTheme,
   firingCount,
 }) => {
   return (
@@ -38,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div>
             <span className="text-xl font-bold tracking-tight text-white font-['Outfit']">AllClear</span>
             <span className="ml-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-400 border border-blue-700/50">
-              v1.1
+              v2.1
             </span>
           </div>
         </div>
@@ -114,6 +120,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Public Status Page</span>
           </button>
 
+          {onOpenThresholds && (
+            <button
+              onClick={onOpenThresholds}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium text-sm text-gray-400 hover:text-white hover:bg-darkCard transition-all"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+              <span>Alert Thresholds</span>
+            </button>
+          )}
+
           {onOpenAuditLogs && (
             <button
               onClick={onOpenAuditLogs}
@@ -135,6 +151,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
         <div className="flex items-center gap-2">
+          {onToggleTheme && (
+            <button
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'Switch to light contrast mode' : 'Switch to dark radar mode'}
+              className="p-2 bg-darkCard border border-darkBorder hover:border-gray-600 rounded-xl transition-all text-gray-400 hover:text-white"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          )}
           {onToggleSound && (
             <button
               onClick={onToggleSound}
