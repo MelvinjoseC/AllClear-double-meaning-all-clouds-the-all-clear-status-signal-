@@ -5,6 +5,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ---
 
+## [2.1.0] - 2026-12-04
+
+### 🚀 Added
+- **Operational Readiness & MTTR Engine (`/api/slo/summary`)**: Weighted multi-cloud readiness scoring (`0-100%`), average availability, and 30-day Mean Time To Resolution (MTTR) analytics displayed in the Radar Banner and Public Status API.
+- **Notification Channels CRUD & Live Test-Ping (`/api/channels`)**: Full PostgreSQL RLS-scoped persistence, toggle, deletion, and live test-ping delivery for Slack, Discord, Telegram, PagerDuty, MS Teams, and HMAC Webhooks.
+- **Dynamic Threshold Ingestion Wiring**: `POST /api/agent/report` now evaluates tenant and node-specific `alert_threshold_rules`, respects active maintenance windows, reconciles firing/resolved incident transitions, and dispatches live multi-channel alerts.
+- **Incident Acknowledgment & Resolution Notes**: Added `POST /api/alerts/:id/acknowledge` and `POST /api/alerts/:id/resolve` endpoints and UI controls in `AlertHistoryTable`.
+- **Maintenance Windows Management View & Toggle**: Added `MaintenanceWindowsView` in the React SPA and `PATCH /api/maintenance-windows/:id/toggle` in the backend.
+- **Dynamic Thresholds Modal**: Added `ThresholdRulesModal` wired to `GET/POST/PUT/DELETE /api/agent/thresholds/rules`.
+- **Compliance Audit Log Export (`GET /api/audit-logs/export`)**: Added RFC 4180 CSV and JSON export endpoints plus download actions in `AuditLogViewer`.
+- **Parameterized Agent Installer (`GET /api/agent/install.sh`)**: Dynamic bash setup endpoint with strict UUID and token validation.
+- **SSRF & Metadata Security Guard (`backend/src/utils/validation.ts`)**: Blocks non-HTTP(S) schemes, embedded URL credentials, cloud IMDS (`169.254.169.254`), loopback, and RFC1918 targets.
+- **Agent v2.1.0 Telemetry & Diagnostics**: Added `/proc/loadavg` parser, `/proc/meminfo` swap utilization metrics, `/etc/allclear-agent.conf` with legacy fallback, config schema validation, ring buffer `stats()`, and `--dry-run --json` output mode.
+- **Prometheus & Grafana v2.1 Expansion**: Exported `allclear_*` Prometheus gauges, added swap/load alert rules, and added Load Average 1m & Swap % Grafana panels.
+
+### 🔧 Fixed
+- Removed invalid `healthCheck` key from Kubernetes Helm `backend-deployment.yaml` and bumped Helm chart to `v2.1.0`.
+- Unified remaining `CloudMon` prober User-Agent, email sender, and systemd installer references to `AllClear`.
+- Wired `ServerCard` expandable telemetry drawer, `UrlCard` live SSL refresh button, Web Audio incident chimes, and environment/tag selection in Add Monitor modal.
+
+---
+
 ## [2.0.0] - 2026-10-26
 
 ### 🚀 Added

@@ -7,7 +7,7 @@
 [![CI Pipeline](https://github.com/MelvinjoseC/AllClear-double-meaning-all-clouds-/actions/workflows/ci.yml/badge.svg)](https://github.com/MelvinjoseC/AllClear-double-meaning-all-clouds-/actions/workflows/ci.yml)
 [![CodeQL Security](https://github.com/MelvinjoseC/AllClear-double-meaning-all-clouds-/actions/workflows/codeql.yml/badge.svg)](https://github.com/MelvinjoseC/AllClear-double-meaning-all-clouds-/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Helm Chart: v2.0.0](https://img.shields.io/badge/Helm-v2.0.0-326CE5.svg?logo=helm&logoColor=white)](infra/helm/allclear)
+[![Helm Chart: v2.1.0](https://img.shields.io/badge/Helm-v2.1.0-326CE5.svg?logo=helm&logoColor=white)](infra/helm/allclear)
 [![API Docs: OpenAPI 3.0](https://img.shields.io/badge/API_Docs-OpenAPI_3.0-blueviolet.svg)](backend/src/docs/openapi.json)
 [![Status Badge](https://img.shields.io/badge/AllClear-Operational-10b981.svg)](ARCHITECTURE.md)
 
@@ -139,19 +139,19 @@ helm install allclear infra/helm/allclear/ -f infra/helm/allclear/values.yaml
 
 ## 🧪 Automated Testing & Verification
 
-The repository includes a comprehensive 17-test verification suite covering backend RLS isolation, alerting translators, multi-channel dispatchers, and Python agent telemetry parsing:
+The repository includes a comprehensive 38-test verification suite covering backend RLS isolation, SSRF validation, readiness scoring, alerting translators, multi-channel dispatchers, and Python agent telemetry parsing:
 
 ```bash
-# 1. Run Backend Unit & Integration Tests (10 test suites)
+# 1. Run Backend Unit & Integration Tests (21 assertions)
 npm run build --prefix backend
 node tests/test_backend.js
 
-# 2. Run Python Agent Diagnostic & /proc Parser Tests (7 test suites)
+# 2. Run Python Agent Diagnostic & /proc Parser Tests (17 unit tests)
 python tests/test_agent.py
 
 # 3. Verify Agent CLI Diagnostics
 python agent/agent.py --version
-python agent/agent.py --dry-run
+python agent/agent.py --dry-run --json
 ```
 
 ---
