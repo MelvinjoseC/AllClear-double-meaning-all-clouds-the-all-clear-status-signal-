@@ -131,3 +131,23 @@ groups:
           summary: "Network interface is sustaining packet drops"
           description: "Sustained RX/TX packet drop rate on network interface."
 
+      # 14. Swap Memory Exhaustion (AllClear v2.1)
+      - alert: HostHighSwapUsage
+        expr: allclear_swap_usage_percentage > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server swap memory utilization is elevated"
+          description: "Swap usage is {{ $value | printf \"%.2f\" }}% on host, indicating memory thrashing risk."
+
+      # 15. Elevated 1-Minute Load Average (AllClear v2.1)
+      - alert: HostHighLoadAverage
+        expr: allclear_load_average_1m > 8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "System 1-minute load average is elevated"
+          description: "1-minute load average is {{ $value | printf \"%.2f\" }} on host."
+
