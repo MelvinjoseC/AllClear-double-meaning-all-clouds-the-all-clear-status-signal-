@@ -30,6 +30,8 @@ backend:
       memory: 128Mi
   env:
     jwtSecret: "super_secret_jwt_key_k8s_change_me"
+    agentHeartbeatTimeoutSec: 900
+    historyRetentionPoints: 30
 
 # --- Frontend Dashboard Deployment Configurations ---
 frontend:

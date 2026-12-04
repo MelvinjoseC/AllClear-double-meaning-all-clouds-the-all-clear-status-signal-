@@ -35,9 +35,12 @@ spec:
               value: "{{ .Values.postgres.pass }}"
             - name: JWT_SECRET
               value: "{{ .Values.backend.env.jwtSecret }}"
+            - name: AGENT_TIMEOUT_SEC
+              value: "{{ .Values.backend.env.agentHeartbeatTimeoutSec }}"
+            - name: HISTORY_RETENTION_POINTS
+              value: "{{ .Values.backend.env.historyRetentionPoints }}"
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
-          healthCheck: # wait, liveness/readiness probes in K8s are specified as livenessProbe/readinessProbe
           livenessProbe:
             httpGet:
               path: /health
