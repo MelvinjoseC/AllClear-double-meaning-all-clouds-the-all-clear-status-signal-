@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Shield, Activity, Server, Globe, AlertTriangle, CheckCircle, 
-  Trash2, X, Play, RefreshCw, Send, Plus, Key, HelpCircle, 
-  ChevronRight, LogOut, Settings, Phone, Mail, Clock, Database,
-  Cpu, HardDrive, LayoutGrid, Radio
+  Shield, Server, Globe, AlertTriangle, CheckCircle, 
+  X, Plus, Settings, Radio
 } from 'lucide-react';
-import { MonitoredItem, AlertHistory, User, CloudProvider } from './types';
+import { MonitoredItem, AlertHistory, User, CloudProvider, Environment, SloSummary } from './types';
+import { playIncidentChime } from './utils/sound';
 import { Sidebar } from './components/Sidebar';
 import { StatusRadarBanner } from './components/StatusRadarBanner';
 import { CloudFilterTabs } from './components/CloudFilterTabs';
@@ -31,6 +30,8 @@ export default function App() {
   // Data State
   const [items, setItems] = useState<MonitoredItem[]>([]);
   const [history, setHistory] = useState<AlertHistory[]>([]);
+  const [sloSummary, setSloSummary] = useState<SloSummary | null>(null);
+  const prevFiringRef = useRef<number>(0);
   
   // UI states
   const [loading, setLoading] = useState(false);
@@ -47,11 +48,20 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(
     () => localStorage.getItem('allclear_sound') === 'true'
   );
+  const [theme, setTheme] = useState<'dark' | 'light'>(
+    () => (localStorage.getItem('allclear_theme') === 'light' ? 'light' : 'dark')
+  );
 
   const toggleSound = () => {
     const next = !soundEnabled;
     setSoundEnabled(next);
     localStorage.setItem('allclear_sound', String(next));
+  };
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    localStorage.setItem('allclear_theme', next);
   };
   
   // Filtering
@@ -70,6 +80,8 @@ export default function App() {
   const [itemName, setItemName] = useState('');
   const [itemUrl, setItemUrl] = useState('');
   const [itemCloud, setItemCloud] = useState<CloudProvider>('aws');
+  const [itemEnv, setItemEnv] = useState<Environment>('production');
+  const [itemTags, setItemTags] = useState('');
   const [itemProcesses, setItemProcesses] = useState('');
   const [registeredCommand, setRegisteredCommand] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
@@ -117,14 +129,25 @@ export default function App() {
   const fetchData = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [itemsRes, historyRes] = await Promise.all([
+      const [itemsRes, historyRes, sloRes] = await Promise.all([
         fetch(`${API_BASE}/monitored-items`, { headers }),
-        fetch(`${API_BASE}/alerts/history`, { headers })
+        fetch(`${API_BASE}/alerts/history`, { headers }),
+        fetch(`${API_BASE}/slo/summary`, { headers }),
       ]);
       
       if (itemsRes.ok && historyRes.ok) {
-        setItems(await itemsRes.json());
-        setHistory(await historyRes.json());
+        const nextItems = await itemsRes.json();
+        const nextHistory: AlertHistory[] = await historyRes.json();
+        const nextFiring = nextHistory.filter((h) => h.status === 'firing').length;
+        if (soundEnabled && nextFiring > prevFiringRef.current) {
+          playIncidentChime();
+        }
+        prevFiringRef.current = nextFiring;
+        setItems(nextItems);
+        setHistory(nextHistory);
+      }
+      if (sloRes.ok) {
+        setSloSummary(await sloRes.json());
       }
     } catch (err) {
       console.error('Failed to fetch data:', err);
@@ -184,6 +207,8 @@ export default function App() {
       name: itemName,
       url: itemType === 'url' ? itemUrl : null,
       cloud_provider: itemCloud,
+      environment: itemEnv,
+      tags: itemTags.split(',').map(s => s.trim()).filter(Boolean),
       processes: itemType === 'server' ? itemProcesses.split(',').map(s => s.trim()).filter(Boolean) : []
     };
 
@@ -222,6 +247,8 @@ export default function App() {
   const resetItemForm = () => {
     setItemName('');
     setItemUrl('');
+    setItemEnv('production');
+    setItemTags('');
     setItemProcesses('');
     setRegisteredCommand(null);
     setCopiedCmd(false);
@@ -498,10 +525,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => handleDemoSignIn('ops@devcloud.io')}
+                onClick={() => handleDemoSignIn('demo@allclear.io')}
                 className="flex-1 py-1.5 px-2 bg-[#0b0f19] hover:bg-darkBorder border border-darkBorder rounded-lg text-[11px] text-purple-400 hover:text-white transition-all font-mono"
               >
-                DevCloud Demo
+                AllClear Demo
               </button>
             </div>
           </div>
@@ -512,7 +539,7 @@ export default function App() {
 
   // Authenticated Main View
   return (
-    <div className="min-h-screen bg-[#070a13] text-white flex font-['Inter'] antialiased">
+    <div className={`min-h-screen flex font-['Inter'] antialiased ${theme === 'light' ? 'bg-slate-900 text-slate-100' : 'bg-[#070a13] text-white'}`}>
       {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
@@ -524,6 +551,8 @@ export default function App() {
         onOpenThresholds={() => setShowThresholdsModal(true)}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         firingCount={firingCount}
       />
 
@@ -592,7 +621,7 @@ export default function App() {
           {activeTab === 'dashboard' && (
             <>
               {/* Radar Status Signal Banner */}
-              <StatusRadarBanner items={items} />
+              <StatusRadarBanner items={items} sloSummary={sloSummary} />
 
               {/* Cloud Provider Filtering Bar */}
               <CloudFilterTabs
@@ -744,20 +773,46 @@ export default function App() {
                   />
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-gray-400 text-xs font-semibold mb-1">Cloud Provider</label>
+                    <select
+                      value={itemCloud}
+                      onChange={(e) => setItemCloud(e.target.value as CloudProvider)}
+                      className="w-full bg-[#0b0f19] border border-darkBorder focus:border-blue-500 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none transition-all"
+                    >
+                      <option value="aws">Amazon Web Services (AWS)</option>
+                      <option value="gcp">Google Cloud Platform (GCP)</option>
+                      <option value="azure">Microsoft Azure</option>
+                      <option value="digitalocean">DigitalOcean</option>
+                      <option value="baremetal">Bare Metal / VPS</option>
+                      <option value="other">Other Provider</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-gray-400 text-xs font-semibold mb-1">Environment Tier</label>
+                    <select
+                      value={itemEnv}
+                      onChange={(e) => setItemEnv(e.target.value as Environment)}
+                      className="w-full bg-[#0b0f19] border border-darkBorder focus:border-blue-500 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none transition-all"
+                    >
+                      <option value="production">Production</option>
+                      <option value="staging">Staging</option>
+                      <option value="development">Development</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-gray-400 text-xs font-semibold mb-1">Cloud Provider</label>
-                  <select
-                    value={itemCloud}
-                    onChange={(e) => setItemCloud(e.target.value as CloudProvider)}
+                  <label className="block text-gray-400 text-xs font-semibold mb-1">Resource Tags</label>
+                  <input
+                    type="text"
+                    placeholder="edge, api-gateway, critical (comma-separated)"
+                    value={itemTags}
+                    onChange={(e) => setItemTags(e.target.value)}
                     className="w-full bg-[#0b0f19] border border-darkBorder focus:border-blue-500 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none transition-all"
-                  >
-                    <option value="aws">Amazon Web Services (AWS)</option>
-                    <option value="gcp">Google Cloud Platform (GCP)</option>
-                    <option value="azure">Microsoft Azure</option>
-                    <option value="digitalocean">DigitalOcean</option>
-                    <option value="baremetal">Bare Metal / VPS</option>
-                    <option value="other">Other Provider</option>
-                  </select>
+                  />
                 </div>
 
                 {itemType === 'url' ? (
