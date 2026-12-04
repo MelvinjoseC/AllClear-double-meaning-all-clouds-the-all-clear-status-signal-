@@ -38,6 +38,7 @@ async function runAsyncTest(name, fn) {
   const { inspectSslCertificate, calculateSslSecurityGrade } = require('../backend/dist/services/sslProber');
   const { evaluateMetricsThresholds, DEFAULT_THRESHOLDS } = require('../backend/dist/services/thresholdEngine');
   const { validateExternalUrl, isValidUuid, sanitizeTags } = require('../backend/dist/utils/validation');
+  const { computeReadinessScore, computeMttrSeconds } = require('../backend/dist/services/readiness');
 
   // 1. Alert Webhook Translation Tests
   runTest('Alert Translation - HostHighCpu', () => {
@@ -316,6 +317,33 @@ async function runAsyncTest(name, fn) {
     assert.strictEqual(isValidUuid('not-a-uuid'), false);
     const cleaned = sanitizeTags(['  Prod ', 'AWS-East', 'prod', 'bad!@#tag', '']);
     assert.deepStrictEqual(cleaned, ['prod', 'aws-east', 'badtag']);
+  });
+
+  // 10. Operational Readiness & MTTR Tests
+  runTest('Operational Readiness - Multi-Cloud Weighted Scoring', () => {
+    const empty = computeReadinessScore([]);
+    assert.strictEqual(empty.signal, 'NO_NODES');
+    assert.strictEqual(empty.score, 100);
+
+    const mixed = computeReadinessScore([
+      { status: 'green', cloud_provider: 'aws', uptime_percentage: '100.00' },
+      { status: 'yellow', cloud_provider: 'azure', uptime_percentage: '99.00' },
+      { status: 'green', cloud_provider: 'aws', uptime_percentage: '99.50' },
+    ]);
+    // (1.0 + 0.5 + 1.0) / 3 = 83.3%
+    assert.strictEqual(mixed.score, 83.3);
+    assert.strictEqual(mixed.signal, 'DEGRADED');
+    assert.strictEqual(mixed.cloudBreakdown.aws.healthy, 2);
+    assert.strictEqual(mixed.cloudBreakdown.azure.healthy, 0);
+  });
+
+  runTest('MTTR Analytics - Mean Time To Resolution Calculation', () => {
+    const mttr = computeMttrSeconds([
+      { status: 'resolved', starts_at: '2026-10-01T10:00:00Z', ends_at: '2026-10-01T10:10:00Z' },
+      { status: 'resolved', starts_at: '2026-10-01T11:00:00Z', ends_at: '2026-10-01T11:20:00Z' },
+      { status: 'firing', starts_at: '2026-10-01T12:00:00Z', ends_at: null },
+    ]);
+    assert.strictEqual(mttr, 900); // Average of 600s and 1200s
   });
 
   console.log('\n🚀 All backend test suites passed successfully with zero failures!\n');
