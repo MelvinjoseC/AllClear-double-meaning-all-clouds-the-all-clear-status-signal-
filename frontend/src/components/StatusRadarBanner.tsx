@@ -1,12 +1,20 @@
 import React from 'react';
-import { ShieldCheck, AlertTriangle, XCircle, Cloud, Radio, Server, Globe } from 'lucide-react';
-import { MonitoredItem } from '../types';
+import { ShieldCheck, AlertTriangle, XCircle, Cloud, Radio, Gauge, Timer } from 'lucide-react';
+import { MonitoredItem, SloSummary } from '../types';
 
 interface StatusRadarBannerProps {
   items: MonitoredItem[];
+  sloSummary?: SloSummary | null;
 }
 
-export const StatusRadarBanner: React.FC<StatusRadarBannerProps> = ({ items }) => {
+function formatMttr(seconds: number): string {
+  if (!seconds || seconds <= 0) return '0m';
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
+
+export const StatusRadarBanner: React.FC<StatusRadarBannerProps> = ({ items, sloSummary }) => {
   const totalCount = items.length;
   const redCount = items.filter((i) => i.status === 'red').length;
   const yellowCount = items.filter((i) => i.status === 'yellow').length;
@@ -19,6 +27,15 @@ export const StatusRadarBanner: React.FC<StatusRadarBannerProps> = ({ items }) =
   const azureCount = items.filter((i) => i.cloud_provider === 'azure').length;
   const gcpCount = items.filter((i) => i.cloud_provider === 'gcp').length;
   const webCount = items.filter((i) => i.type === 'url').length;
+
+  const fallbackScore =
+    totalCount === 0
+      ? 100
+      : Math.round(
+          ((items.filter((i) => i.status === 'green').length + yellowCount * 0.5) / totalCount) * 1000
+        ) / 10;
+  const readinessScore = sloSummary?.readiness?.score ?? fallbackScore;
+  const mttrSeconds = sloSummary?.incidents_30d?.mttr_seconds ?? 0;
 
   return (
     <div
@@ -101,12 +118,24 @@ export const StatusRadarBanner: React.FC<StatusRadarBannerProps> = ({ items }) =
           </div>
         </div>
 
-        {/* Multi-Cloud Distribution Chips */}
+        {/* Multi-Cloud Distribution & Readiness Chips */}
         <div className="flex flex-wrap md:flex-col items-start md:items-end gap-2 w-full md:w-auto">
-          <div className="flex items-center gap-2 bg-[#0b0f19]/80 border border-darkBorder px-3 py-1.5 rounded-xl text-xs font-mono">
-            <Cloud className="w-3.5 h-3.5 text-blue-400" />
-            <span className="text-gray-400">Total Nodes:</span>
-            <strong className="text-white">{totalCount}</strong>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2 bg-[#0b0f19]/80 border border-darkBorder px-3 py-1.5 rounded-xl text-xs font-mono">
+              <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-gray-400">Readiness:</span>
+              <strong className="text-white">{readinessScore}%</strong>
+            </div>
+            <div className="flex items-center gap-2 bg-[#0b0f19]/80 border border-darkBorder px-3 py-1.5 rounded-xl text-xs font-mono">
+              <Timer className="w-3.5 h-3.5 text-purple-400" />
+              <span className="text-gray-400">MTTR:</span>
+              <strong className="text-white">{formatMttr(mttrSeconds)}</strong>
+            </div>
+            <div className="flex items-center gap-2 bg-[#0b0f19]/80 border border-darkBorder px-3 py-1.5 rounded-xl text-xs font-mono">
+              <Cloud className="w-3.5 h-3.5 text-blue-400" />
+              <span className="text-gray-400">Nodes:</span>
+              <strong className="text-white">{totalCount}</strong>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-gray-400">
