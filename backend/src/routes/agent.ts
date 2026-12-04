@@ -4,7 +4,9 @@ import rateLimit from 'express-rate-limit';
 import pool, { adminQuery, withTenantClient } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
 import { auditRequest } from '../middleware/audit';
-import { evaluateMetricsThresholds, DEFAULT_THRESHOLDS } from '../services/thresholdEngine';
+import { evaluateMetricsThresholds, DEFAULT_THRESHOLDS, ThresholdRule } from '../services/thresholdEngine';
+import { isItemInMaintenance } from './maintenance';
+import { sendAlert } from '../services/notifier';
 import { VALID_METRIC_NAMES, isValidUuid } from '../utils/validation';
 
 const router = Router();
@@ -157,9 +159,23 @@ router.post('/report', agentReportLimiter, async (req: Request, res: Response) =
       telemetryHistoryBuffer[server_id].shift();
     }
 
+    // Load tenant & node-specific dynamic threshold rules
+    const rulesRes = await adminQuery(
+      `SELECT * FROM alert_threshold_rules
+       WHERE tenant_id = $1
+         AND is_enabled = true
+         AND (monitored_item_id = $2 OR monitored_item_id IS NULL)`,
+      [tenant_id, server_id]
+    );
+    const customRules: ThresholdRule[] = rulesRes.rows;
+
     // Dynamic threshold evaluation & status updating
-    const breaches = evaluateMetricsThresholds(metrics, name);
-    if (breaches.some(b => b.severity === 'critical')) {
+    const breaches = evaluateMetricsThresholds(metrics, name, customRules);
+    const inMaintenance = await isItemInMaintenance(tenant_id, server_id);
+
+    if (breaches.length > 0 && inMaintenance) {
+      await adminQuery("UPDATE monitored_items SET status = 'yellow' WHERE id = $1", [server_id]);
+    } else if (breaches.some(b => b.severity === 'critical')) {
       await adminQuery("UPDATE monitored_items SET status = 'red' WHERE id = $1", [server_id]);
     } else if (breaches.some(b => b.severity === 'warning')) {
       await adminQuery("UPDATE monitored_items SET status = 'yellow' WHERE id = $1", [server_id]);
@@ -167,7 +183,82 @@ router.post('/report', agentReportLimiter, async (req: Request, res: Response) =
       await adminQuery("UPDATE monitored_items SET status = 'green' WHERE id = $1", [server_id]);
     }
 
-    return res.status(200).json({ status: 'success', message: 'Metrics processed.', breaches: breaches.length });
+    // Reconcile alert_history transitions (open new firing breaches, auto-resolve cleared ones)
+    const activeAlertsRes = await adminQuery(
+      `SELECT id, alert_name FROM alert_history
+       WHERE monitored_item_id = $1 AND status = 'firing'`,
+      [server_id]
+    );
+    const activeAlertNames = new Set(activeAlertsRes.rows.map((r: any) => r.alert_name));
+    const breachAlertNames = new Set(breaches.map((b) => b.alertName));
+
+    // Fetch tenant contact details only if we have state transitions to notify
+    const hasNewBreaches = breaches.some((b) => !activeAlertNames.has(b.alertName));
+    const resolvedNames = [...activeAlertNames].filter((a) => !breachAlertNames.has(a));
+
+    if (hasNewBreaches || resolvedNames.length > 0) {
+      const contactRes = await adminQuery(
+        `SELECT t.whatsapp_number, u.email
+         FROM tenants t
+         LEFT JOIN users u ON u.tenant_id = t.id
+         WHERE t.id = $1
+         LIMIT 1`,
+        [tenant_id]
+      );
+      const userEmail = contactRes.rows[0]?.email || 'ops@allclear.io';
+      const whatsappNumber = contactRes.rows[0]?.whatsapp_number || null;
+
+      for (const breach of breaches) {
+        if (activeAlertNames.has(breach.alertName)) continue;
+        const alertStatus = inMaintenance ? 'suppressed_maintenance' : 'firing';
+        await adminQuery(
+          `INSERT INTO alert_history (tenant_id, monitored_item_id, alert_name, severity, status, message, suggested_action, starts_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+          [
+            tenant_id,
+            server_id,
+            breach.alertName,
+            breach.severity,
+            alertStatus,
+            inMaintenance ? `[Maintenance Window] ${breach.message}` : breach.message,
+            breach.suggestedAction,
+          ]
+        );
+        if (!inMaintenance) {
+          await sendAlert(tenant_id, userEmail, whatsappNumber, {
+            alertName: breach.alertName,
+            monitoredItemName: name,
+            status: 'firing',
+            severity: breach.severity,
+            value: String(breach.currentValue),
+            timestamp: new Date().toISOString(),
+          });
+        }
+      }
+
+      for (const resolvedAlertName of resolvedNames) {
+        await adminQuery(
+          `UPDATE alert_history
+           SET status = 'resolved', ends_at = NOW()
+           WHERE monitored_item_id = $1 AND alert_name = $2 AND status = 'firing'`,
+          [server_id, resolvedAlertName]
+        );
+        await sendAlert(tenant_id, userEmail, whatsappNumber, {
+          alertName: resolvedAlertName,
+          monitoredItemName: name,
+          status: 'resolved',
+          severity: 'warning',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    }
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Metrics processed.',
+      breaches: breaches.length,
+      maintenance_suppressed: inMaintenance,
+    });
   } catch (err) {
     console.error('Agent report failed:', err);
     return res.status(500).json({ error: 'Internal server error.' });
