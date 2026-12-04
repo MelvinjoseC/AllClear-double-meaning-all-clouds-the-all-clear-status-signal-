@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { X, Bell, Send, CheckCircle2, MessageSquare, Globe, Shield } from 'lucide-react';
-import { NotificationChannel } from '../types';
+import React, { useState, useEffect } from 'react';
+import { X, Bell, Send, CheckCircle2, Trash2, Power, Plus, AlertTriangle } from 'lucide-react';
+import { ChannelType, NotificationChannel } from '../types';
 
 interface ChannelSettingsModalProps {
   isOpen: boolean;
@@ -13,41 +13,136 @@ export const ChannelSettingsModal: React.FC<ChannelSettingsModalProps> = ({
   onClose,
   token,
 }) => {
-  const [slackUrl, setSlackUrl] = useState('');
-  const [discordUrl, setDiscordUrl] = useState('');
-  const [telegramToken, setTelegramToken] = useState('');
-  const [telegramChatId, setTelegramChatId] = useState('');
-  const [customWebhookUrl, setCustomWebhookUrl] = useState('');
-  const [pagerDutyRoutingKey, setPagerDutyRoutingKey] = useState('');
-  const [teamsWebhookUrl, setTeamsWebhookUrl] = useState('');
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [testSent, setTestSent] = useState<string | null>(null);
+  const [channels, setChannels] = useState<NotificationChannel[]>([]);
+  const [channelType, setChannelType] = useState<ChannelType>('slack');
+  const [channelName, setChannelName] = useState('');
+  const [endpointValue, setEndpointValue] = useState('');
+  const [secondaryValue, setSecondaryValue] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
+
+  const fetchChannels = async () => {
+    try {
+      const res = await fetch('/api/channels', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setChannels(await res.json());
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && token) {
+      fetchChannels();
+    }
+  }, [isOpen, token]);
 
   if (!isOpen) return null;
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+  const buildConfigJson = (): Record<string, any> => {
+    if (channelType === 'slack' || channelType === 'discord' || channelType === 'msteams') {
+      return { webhook_url: endpointValue.trim() };
+    }
+    if (channelType === 'webhook') {
+      return { url: endpointValue.trim(), secret: secondaryValue.trim() || undefined };
+    }
+    if (channelType === 'telegram') {
+      return { bot_token: endpointValue.trim(), chat_id: secondaryValue.trim() };
+    }
+    if (channelType === 'pagerduty') {
+      return { routing_key: endpointValue.trim() };
+    }
+    return {};
   };
 
-  const handleTestPing = (channelName: string) => {
-    setTestSent(channelName);
-    setTimeout(() => setTestSent(null), 2500);
+  const handleAddChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    try {
+      const res = await fetch('/api/channels', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: channelName || `${channelType.toUpperCase()} Channel`,
+          channel_type: channelType,
+          config_json: buildConfigJson(),
+          is_enabled: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setChannelName('');
+        setEndpointValue('');
+        setSecondaryValue('');
+        setStatusMsg('Notification channel saved and activated.');
+        setTimeout(() => setStatusMsg(null), 3000);
+        fetchChannels();
+      } else {
+        setErrorMsg(data.error || 'Failed to save notification channel.');
+      }
+    } catch {
+      setErrorMsg('Network error saving notification channel.');
+    }
+  };
+
+  const handleTestPing = async (id: string) => {
+    setTestingId(id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/channels/${id}/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setStatusMsg(`Diagnostic test ping ${data.delivered ? 'delivered' : 'attempted'} for ${data.channel}.`);
+        setTimeout(() => setStatusMsg(null), 3000);
+      } else {
+        setErrorMsg(data.error || 'Test ping failed.');
+      }
+    } catch {
+      setErrorMsg('Network error sending test ping.');
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const handleToggleChannel = async (id: string) => {
+    const res = await fetch(`/api/channels/${id}/toggle`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) fetchChannels();
+  };
+
+  const handleDeleteChannel = async (id: string) => {
+    const res = await fetch(`/api/channels/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) fetchChannels();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
       <div className="bg-darkCard border border-darkBorder w-full max-w-2xl rounded-3xl p-6 md:p-8 shadow-2xl relative overflow-hidden max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-darkBorder mb-6 flex-shrink-0">
+        <div className="flex items-center justify-between pb-4 border-b border-darkBorder mb-5 flex-shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400">
               <Bell className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-lg font-bold text-white tracking-tight">Notification Channels</h3>
-              <p className="text-xs text-gray-400">Configure where AllClear dispatches plain-English incident alerts.</p>
+              <p className="text-xs text-gray-400">Persist and test-ping Slack, Discord, Telegram, PagerDuty, MS Teams & Webhooks.</p>
             </div>
           </div>
           <button
@@ -58,201 +153,148 @@ export const ChannelSettingsModal: React.FC<ChannelSettingsModalProps> = ({
           </button>
         </div>
 
-        {savedSuccess && (
+        {statusMsg && (
           <div className="mb-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex items-center gap-2 text-xs text-emerald-300">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>Notification channel configurations saved successfully.</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <span>{statusMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSave} className="space-y-6 overflow-y-auto pr-2 flex-1">
-          {/* Slack Integration */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">💬</span>
-                <div>
-                  <h4 className="text-sm font-bold text-white">Slack Incoming Webhook</h4>
-                  <p className="text-[11px] text-gray-400">Post rich Block Kit alert messages to your Slack channel.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('Slack')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'Slack' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
-            <input
-              type="url"
-              placeholder="https://hooks.slack.com/services/T.../B.../..."
-              value={slackUrl}
-              onChange={(e) => setSlackUrl(e.target.value)}
-              className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-            />
+        {errorMsg && (
+          <div className="mb-4 p-3 bg-red-950/30 border border-red-500/30 rounded-xl flex items-center gap-2 text-xs text-red-300">
+            <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0" />
+            <span>{errorMsg}</span>
           </div>
+        )}
 
-          {/* Discord Integration */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">🎮</span>
-                <div>
-                  <h4 className="text-sm font-bold text-white">Discord Webhook</h4>
-                  <p className="text-[11px] text-gray-400">Send color-coded status cards to Discord servers.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('Discord')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'Discord' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
-            <input
-              type="url"
-              placeholder="https://discord.com/api/webhooks/.../..."
-              value={discordUrl}
-              onChange={(e) => setDiscordUrl(e.target.value)}
-              className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
+        <form onSubmit={handleAddChannel} className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-4 space-y-3 mb-5 flex-shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select
+              value={channelType}
+              onChange={(e) => {
+                setChannelType(e.target.value as ChannelType);
+                setEndpointValue('');
+                setSecondaryValue('');
+              }}
+              className="bg-darkCard border border-darkBorder rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+            >
+              <option value="slack">Slack Incoming Webhook</option>
+              <option value="discord">Discord Webhook</option>
+              <option value="msteams">Microsoft Teams Adaptive Card</option>
+              <option value="pagerduty">PagerDuty Events API v2</option>
+              <option value="telegram">Telegram Bot Channel</option>
+              <option value="webhook">Custom HMAC Webhook</option>
+            </select>
 
-          {/* Telegram Bot */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">✈️</span>
-                <div>
-                  <h4 className="text-sm font-bold text-white">Telegram Bot Channel</h4>
-                  <p className="text-[11px] text-gray-400">Direct notifications via Telegram Bot API with HTML formatting.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('Telegram')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'Telegram' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <input
-                type="text"
-                placeholder="Bot Token (e.g. 123456:ABC...)"
-                value={telegramToken}
-                onChange={(e) => setTelegramToken(e.target.value)}
-                className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-              />
-              <input
-                type="text"
-                placeholder="Target Chat ID (e.g. -100...)"
-                value={telegramChatId}
-                onChange={(e) => setTelegramChatId(e.target.value)}
-                className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-              />
-            </div>
-          </div>
-
-          {/* Custom Webhook */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <Globe className="w-5 h-5 text-blue-400" />
-                <div>
-                  <h4 className="text-sm font-bold text-white">Custom Webhook (HMAC Signed)</h4>
-                  <p className="text-[11px] text-gray-400">Stream JSON incident events directly to your microservices.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('Custom Webhook')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'Custom Webhook' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
-            <input
-              type="url"
-              placeholder="https://api.yourdomain.com/webhooks/allclear"
-              value={customWebhookUrl}
-              onChange={(e) => setCustomWebhookUrl(e.target.value)}
-              className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
-
-          {/* PagerDuty Integration */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">📟</span>
-                <div>
-                  <h4 className="text-sm font-bold text-white">PagerDuty Events API v2</h4>
-                  <p className="text-[11px] text-gray-400">Trigger, acknowledge, and resolve on-call incident escalations.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('PagerDuty')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'PagerDuty' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
             <input
               type="text"
-              placeholder="PagerDuty Integration / Routing Key (32-character hex)"
-              value={pagerDutyRoutingKey}
-              onChange={(e) => setPagerDutyRoutingKey(e.target.value)}
-              className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+              required
+              placeholder="Channel Label (e.g. #ops-incidents)"
+              value={channelName}
+              onChange={(e) => setChannelName(e.target.value)}
+              className="bg-darkCard border border-darkBorder rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500"
             />
           </div>
 
-          {/* Microsoft Teams Integration */}
-          <div className="bg-[#0b0f19] border border-darkBorder rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className="text-xl">👥</span>
-                <div>
-                  <h4 className="text-sm font-bold text-white">Microsoft Teams Adaptive Cards</h4>
-                  <p className="text-[11px] text-gray-400">Deliver structured visual cards to your MS Teams engineering channel.</p>
+          <input
+            type={channelType === 'pagerduty' || channelType === 'telegram' ? 'text' : 'url'}
+            required
+            placeholder={
+              channelType === 'pagerduty'
+                ? 'PagerDuty 32-char Routing Key'
+                : channelType === 'telegram'
+                ? 'Telegram Bot Token (123456:ABC...)'
+                : channelType === 'webhook'
+                ? 'https://api.yourdomain.com/webhooks/allclear'
+                : 'https://hooks.slack.com/services/...'
+            }
+            value={endpointValue}
+            onChange={(e) => setEndpointValue(e.target.value)}
+            className="w-full bg-darkCard border border-darkBorder rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+          />
+
+          {(channelType === 'telegram' || channelType === 'webhook') && (
+            <input
+              type="text"
+              required={channelType === 'telegram'}
+              placeholder={
+                channelType === 'telegram'
+                  ? 'Telegram Chat ID (e.g. -1001234567890)'
+                  : 'HMAC-SHA256 Signing Secret (optional)'
+              }
+              value={secondaryValue}
+              onChange={(e) => setSecondaryValue(e.target.value)}
+              className="w-full bg-darkCard border border-darkBorder rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
+            />
+          )}
+
+          <button
+            type="submit"
+            className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Save & Enable Channel</span>
+          </button>
+        </form>
+
+        <div className="overflow-y-auto space-y-2.5 flex-1 pr-1">
+          {channels.length === 0 ? (
+            <p className="text-xs text-gray-500 text-center py-6">
+              No custom notification channels configured yet.
+            </p>
+          ) : (
+            channels.map((ch) => (
+              <div
+                key={ch.id}
+                className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0b0f19] border border-darkBorder text-xs"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="uppercase font-mono font-bold px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                    {ch.channel_type}
+                  </span>
+                  <span className="text-white font-semibold truncate">{ch.name}</span>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                      ch.is_enabled
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        : 'bg-gray-500/10 text-gray-400 border-gray-500/20'
+                    }`}
+                  >
+                    {ch.is_enabled ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleTestPing(ch.id)}
+                    disabled={testingId === ch.id}
+                    className="px-2.5 py-1 bg-darkCard border border-darkBorder hover:border-blue-500/40 text-gray-300 hover:text-white rounded-lg flex items-center gap-1 transition-all"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>{testingId === ch.id ? 'Sending...' : 'Test'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleChannel(ch.id)}
+                    title="Enable/Disable Channel"
+                    className="p-1.5 text-gray-400 hover:text-amber-300 rounded-lg transition-all"
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteChannel(ch.id)}
+                    title="Delete Channel"
+                    className="p-1.5 text-gray-400 hover:text-red-400 rounded-lg transition-all"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => handleTestPing('Microsoft Teams')}
-                className="px-3 py-1 bg-darkBorder/50 hover:bg-darkBorder text-gray-300 hover:text-white text-xs rounded-lg transition-all flex items-center gap-1.5"
-              >
-                <Send className="w-3 h-3" />
-                <span>{testSent === 'Microsoft Teams' ? 'Sent!' : 'Test'}</span>
-              </button>
-            </div>
-            <input
-              type="url"
-              placeholder="https://outlook.office.com/webhook/..."
-              value={teamsWebhookUrl}
-              onChange={(e) => setTeamsWebhookUrl(e.target.value)}
-              className="w-full bg-darkCard border border-darkBorder rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
-
-          {/* Save Button */}
-          <div className="pt-2">
-            <button
-              type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-blue-600/20 transition-all"
-            >
-              Save Notification Preferences
-            </button>
-          </div>
-        </form>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
