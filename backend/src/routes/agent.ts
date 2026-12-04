@@ -21,8 +21,18 @@ interface AgentMetrics {
   disk_used_bytes: number;
   disk_usage_percentage: number;
   system_uptime_seconds: number;
+  network_rx_rate_kbps?: number;
+  network_tx_rate_kbps?: number;
   network_rx_errors?: number;
   network_tx_errors?: number;
+  disk_read_rate_kbps?: number;
+  disk_write_rate_kbps?: number;
+  swap_usage_percentage?: number;
+  load_average?: {
+    load_1m?: number;
+    load_5m?: number;
+    load_15m?: number;
+  };
   tcp_connections?: {
     established?: number;
     time_wait?: number;
@@ -131,8 +141,14 @@ router.post('/report', agentReportLimiter, async (req: Request, res: Response) =
         disk_used_bytes: metrics.disk_used_bytes,
         disk_usage_percentage: metrics.disk_usage_percentage,
         system_uptime_seconds: metrics.system_uptime_seconds,
+        network_rx_rate_kbps: metrics.network_rx_rate_kbps,
+        network_tx_rate_kbps: metrics.network_tx_rate_kbps,
         network_rx_errors: metrics.network_rx_errors,
         network_tx_errors: metrics.network_tx_errors,
+        disk_read_rate_kbps: metrics.disk_read_rate_kbps,
+        disk_write_rate_kbps: metrics.disk_write_rate_kbps,
+        swap_usage_percentage: metrics.swap_usage_percentage,
+        load_average: metrics.load_average,
         tcp_connections: metrics.tcp_connections,
         processes: metrics.processes || {},
         last_seen: Math.floor(Date.now() / 1000)

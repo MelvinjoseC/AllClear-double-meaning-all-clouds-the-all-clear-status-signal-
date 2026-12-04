@@ -165,10 +165,25 @@ app.get('/internal/metrics', (req, res) => {
   // Process Uptime
   lines.push('# HELP cloudmon_process_uptime_seconds Uptime of configured service processes in seconds');
   lines.push('# TYPE cloudmon_process_uptime_seconds gauge');
+  // AllClear v2.1 extended metrics
+  lines.push('# HELP allclear_cpu_usage_percentage CPU usage percentage');
+  lines.push('# TYPE allclear_cpu_usage_percentage gauge');
+  lines.push('# HELP allclear_memory_usage_percentage Memory usage percentage');
+  lines.push('# TYPE allclear_memory_usage_percentage gauge');
+  lines.push('# HELP allclear_disk_usage_percentage Disk usage percentage');
+  lines.push('# TYPE allclear_disk_usage_percentage gauge');
+  lines.push('# HELP allclear_swap_usage_percentage Swap memory usage percentage');
+  lines.push('# TYPE allclear_swap_usage_percentage gauge');
+  lines.push('# HELP allclear_load_average_1m System 1-minute load average');
+  lines.push('# TYPE allclear_load_average_1m gauge');
+  lines.push('# HELP allclear_network_rx_kbps Network receive throughput in KB/s');
+  lines.push('# TYPE allclear_network_rx_kbps gauge');
+  lines.push('# HELP allclear_network_tx_kbps Network transmit throughput in KB/s');
+  lines.push('# TYPE allclear_network_tx_kbps gauge');
 
   for (const [serverId, entry] of Object.entries(metricsCache)) {
-    // If agent has been silent for > 15 minutes, filter it out from active scrapes
-    if (now - entry.metrics.last_seen > 900) {
+    // If agent has been silent beyond configured timeout, filter it out from active scrapes
+    if (now - entry.metrics.last_seen > config.monitoring.agentHeartbeatTimeoutSec) {
       continue;
     }
 
@@ -181,6 +196,23 @@ app.get('/internal/metrics', (req, res) => {
     lines.push(`cloudmon_disk_total_bytes{${labels}} ${entry.metrics.disk_total_bytes}`);
     lines.push(`cloudmon_system_uptime_seconds{${labels}} ${entry.metrics.system_uptime_seconds}`);
     lines.push(`cloudmon_agent_last_seen_timestamp_seconds{${labels}} ${entry.metrics.last_seen}`);
+
+    lines.push(`allclear_cpu_usage_percentage{${labels}} ${entry.metrics.cpu_usage_percentage}`);
+    lines.push(`allclear_memory_usage_percentage{${labels}} ${entry.metrics.memory_usage_percentage}`);
+    lines.push(`allclear_disk_usage_percentage{${labels}} ${entry.metrics.disk_usage_percentage}`);
+
+    if (entry.metrics.swap_usage_percentage !== undefined) {
+      lines.push(`allclear_swap_usage_percentage{${labels}} ${entry.metrics.swap_usage_percentage}`);
+    }
+    if (entry.metrics.load_average?.load_1m !== undefined) {
+      lines.push(`allclear_load_average_1m{${labels}} ${entry.metrics.load_average.load_1m}`);
+    }
+    if (entry.metrics.network_rx_rate_kbps !== undefined) {
+      lines.push(`allclear_network_rx_kbps{${labels}} ${entry.metrics.network_rx_rate_kbps}`);
+    }
+    if (entry.metrics.network_tx_rate_kbps !== undefined) {
+      lines.push(`allclear_network_tx_kbps{${labels}} ${entry.metrics.network_tx_rate_kbps}`);
+    }
 
     for (const [procName, uptime] of Object.entries(entry.metrics.processes)) {
       lines.push(`cloudmon_process_uptime_seconds{${labels},process_name="${procName}"} ${uptime}`);
