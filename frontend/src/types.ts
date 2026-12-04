@@ -30,6 +30,9 @@ export interface AlertHistory {
   suggested_action: string;
   starts_at: string;
   ends_at: string | null;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
+  resolution_note?: string | null;
   created_at: string;
 }
 
@@ -89,6 +92,39 @@ export interface NotificationChannel {
   channel_type: ChannelType;
   config_json: Record<string, any>;
   is_enabled: boolean;
+  created_at?: string;
+}
+
+export interface ThresholdRule {
+  id: string;
+  tenant_id: string;
+  monitored_item_id: string | null;
+  metric_name: 'cpu' | 'memory' | 'disk' | 'network_errors' | 'tcp_connections' | 'ssl_days';
+  warning_threshold: number;
+  critical_threshold: number;
+  duration_seconds: number;
+  is_enabled: boolean;
+  created_at: string;
+}
+
+export interface SloSummary {
+  readiness: {
+    score: number;
+    signal: 'ALL_CLEAR' | 'DEGRADED' | 'CRITICAL_OUTAGE' | 'NO_NODES';
+    totalNodes: number;
+    healthyNodes: number;
+    degradedNodes: number;
+    criticalNodes: number;
+    averageUptimePct: number;
+    cloudBreakdown: Record<string, { total: number; healthy: number }>;
+  };
+  incidents_30d: {
+    firing: number;
+    resolved: number;
+    suppressed_maintenance: number;
+    mttr_seconds: number;
+  };
+  generated_at: string;
 }
 
 export interface AuditLogEntry {
