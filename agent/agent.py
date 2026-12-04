@@ -18,8 +18,9 @@ import random
 import urllib.request
 import urllib.error
 
-AGENT_VERSION = "2.0.0"
-CONFIG_PATH = "/etc/cloudmon-agent.conf"
+AGENT_VERSION = "2.1.0"
+CONFIG_PATH = "/etc/allclear-agent.conf"
+LEGACY_CONFIG_PATH = "/etc/cloudmon-agent.conf"
 
 class TelemetryRingBuffer:
     """Bounded circular buffer to store unsent telemetry payloads during network partitions."""
@@ -64,8 +65,45 @@ def log_error(msg):
 def log_info(msg):
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] [INFO] {msg}")
 
+def resolve_config_path(path=None):
+    """Resolves active configuration file path with legacy cloudmon fallback."""
+    if path:
+        return path
+    if os.path.exists(CONFIG_PATH):
+        return CONFIG_PATH
+    if os.path.exists(LEGACY_CONFIG_PATH):
+        return LEGACY_CONFIG_PATH
+    return CONFIG_PATH
+
+def validate_config(config):
+    """Validates required AllClear agent configuration fields and bounds."""
+    errors = []
+    if not isinstance(config, dict):
+        return False, ["Configuration must be a JSON object."]
+
+    api_url = config.get("api_url", "")
+    token = config.get("token", "")
+    server_id = config.get("server_id", "")
+    interval = config.get("check_interval", 30)
+
+    if not api_url or not isinstance(api_url, str):
+        errors.append("Missing required field 'api_url'.")
+    elif not api_url.startswith("https://"):
+        errors.append(f"Insecure API URL '{api_url}'. AllClear Agent requires HTTPS endpoints.")
+
+    if not token or not isinstance(token, str):
+        errors.append("Missing required field 'token'.")
+
+    if not server_id or not isinstance(server_id, str):
+        errors.append("Missing required field 'server_id'.")
+
+    if not isinstance(interval, (int, float)) or interval < 5:
+        errors.append("Field 'check_interval' must be a number >= 5 seconds.")
+
+    return len(errors) == 0, errors
+
 def load_config(path=None):
-    cfg_file = path or CONFIG_PATH
+    cfg_file = resolve_config_path(path)
     if not os.path.exists(cfg_file):
         log_error(f"Configuration file not found at {cfg_file}")
         sys.exit(1)
@@ -531,19 +569,17 @@ def main():
         sys.exit(0)
 
     config = load_config(args.config)
+    is_valid_cfg, cfg_errors = validate_config(config)
+    if not is_valid_cfg:
+        for err in cfg_errors:
+            log_error(err)
+        sys.exit(1)
+
     api_url = config.get("api_url", "")
     token = config.get("token", "")
     server_id = config.get("server_id", "")
     check_interval = args.interval or config.get("check_interval", 30)
     ca_bundle = config.get("ca_bundle")
-
-    if not api_url or not token or not server_id:
-        log_error("Missing required config fields (api_url, token, server_id)")
-        sys.exit(1)
-
-    if not api_url.startswith("https://"):
-        log_error(f"Insecure API URL '{api_url}'. AllClear Agent requires HTTPS endpoints to protect token credentials. Failing startup.")
-        sys.exit(1)
 
     if args.test_config:
         log_info(f"Validating configuration for server '{server_id}' targeting '{api_url}'...")
