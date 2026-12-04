@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { adminQuery } from '../db';
+import { computeReadinessScore } from '../services/readiness';
 
 const router = Router();
 
@@ -25,18 +26,16 @@ router.get('/status/:tenantId', async (req: Request, res: Response) => {
     );
 
     const items = itemsRes.rows;
+    const readiness = computeReadinessScore(items);
 
     // 3. Compute Overall System Status
     let overallState: 'operational' | 'degraded' | 'outage' = 'operational';
     let statusLabel = 'All Systems Operational';
 
-    const hasRed = items.some((i) => i.status === 'red');
-    const hasYellow = items.some((i) => i.status === 'yellow');
-
-    if (hasRed) {
+    if (readiness.signal === 'CRITICAL_OUTAGE') {
       overallState = 'outage';
       statusLabel = 'System Outage Detected';
-    } else if (hasYellow) {
+    } else if (readiness.signal === 'DEGRADED') {
       overallState = 'degraded';
       statusLabel = 'Degraded System Performance';
     }
@@ -61,6 +60,8 @@ router.get('/status/:tenantId', async (req: Request, res: Response) => {
         state: overallState,
         label: statusLabel,
         all_clear: overallState === 'operational',
+        readiness_score: readiness.score,
+        average_uptime_pct: readiness.averageUptimePct,
         updated_at: new Date().toISOString(),
       },
       items,
