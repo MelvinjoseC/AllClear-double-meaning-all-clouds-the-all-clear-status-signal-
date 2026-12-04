@@ -505,4 +505,46 @@ router.delete('/thresholds/rules/:id', authenticateToken, async (req: CustomRequ
   }
 });
 
+// GET /api/agent/install.sh (Render parameterized AllClear agent installation script)
+router.get('/install.sh', (req: Request, res: Response) => {
+  const token = String(req.query.token || '').trim();
+  const serverId = String(req.query.server_id || '').trim();
+  const interval = Math.max(10, Math.min(300, parseInt(String(req.query.interval || '30'), 10) || 30));
+
+  if (!isValidUuid(serverId) || !/^agent_[a-zA-Z0-9_-]{16,128}$/.test(token)) {
+    return res.status(400).type('text/plain').send('# Error: Valid server_id (UUID) and token are required.\nexit 1\n');
+  }
+
+  const hostHeader = req.get('host') || 'localhost';
+  const proto = req.headers['x-forwarded-proto'] === 'https' || req.secure ? 'https' : 'https';
+  const apiUrl = `${proto}://${hostHeader.replace(/[^a-zA-Z0-9.:-]/g, '')}/api/agent/report`;
+
+  const script = `#!/bin/bash
+set -euo pipefail
+
+if [ "\${EUID}" -ne 0 ]; then
+  echo "[AllClear-Error] Please run as root (sudo bash)." >&2
+  exit 1
+fi
+
+CONFIG_FILE="/etc/allclear-agent.conf"
+cat > "\${CONFIG_FILE}" <<'EOF'
+{
+  "api_url": "${apiUrl}",
+  "token": "${token}",
+  "server_id": "${serverId}",
+  "check_interval": ${interval},
+  "processes": ["nginx", "postgres", "redis"]
+}
+EOF
+
+chmod 600 "\${CONFIG_FILE}"
+echo "[AllClear-Setup] Wrote agent configuration to \${CONFIG_FILE}."
+echo "[AllClear-Setup] Start agent with: python3 /usr/local/bin/allclear-agent.py --config \${CONFIG_FILE}"
+`;
+
+  res.setHeader('Content-Type', 'text/x-shellscript; charset=utf-8');
+  return res.status(200).send(script);
+});
+
 export default router;
