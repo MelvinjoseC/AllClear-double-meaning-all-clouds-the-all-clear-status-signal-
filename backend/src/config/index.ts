@@ -30,7 +30,7 @@ function parseEnvNumber(val: string | undefined, defaultValue: number): number {
 }
 
 const nodeEnv = (process.env.NODE_ENV || 'development') as 'development' | 'production' | 'test';
-const defaultDevSecret = 'cloudmon-enterprise-jwt-super-secret-key-change-in-production';
+const defaultDevSecret = 'allclear-enterprise-jwt-super-secret-key-change-in-production';
 const jwtSecret = process.env.JWT_SECRET || defaultDevSecret;
 
 // Security check in production
@@ -46,7 +46,7 @@ export const config: AppConfig = {
   env: nodeEnv,
   port: parseEnvNumber(process.env.PORT, 5000),
   database: {
-    url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/cloudmon',
+    url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/allclear',
     maxConnections: parseEnvNumber(process.env.DB_MAX_CONNECTIONS, 20),
     idleTimeoutMs: parseEnvNumber(process.env.DB_IDLE_TIMEOUT_MS, 30000),
     connectionTimeoutMs: parseEnvNumber(process.env.DB_CONN_TIMEOUT_MS, 5000),

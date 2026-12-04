@@ -23,7 +23,7 @@ function probeUrl(targetUrl: string): Promise<{ ok: boolean; error?: string; sta
       const req = reqLib.request(targetUrl, {
         method: 'GET',
         timeout: 5000,
-        headers: { 'User-Agent': 'CloudMon-Prober/1.0' }
+        headers: { 'User-Agent': 'AllClear-Prober/2.1' }
       }, (res) => {
         // Site is OK if it returns any code < 500
         const code = res.statusCode || 0;

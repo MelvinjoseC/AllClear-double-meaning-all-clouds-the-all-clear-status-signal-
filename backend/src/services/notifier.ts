@@ -111,7 +111,7 @@ export async function sendAlert(tenantId: string, email: string, whatsappNumber:
   const smtpPort = parseInt(process.env.SMTP_PORT || '587');
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
-  const smtpFrom = process.env.SMTP_FROM || 'alerts@cloudmon.io';
+  const smtpFrom = process.env.SMTP_FROM || 'alerts@allclear.io';
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
@@ -128,7 +128,7 @@ export async function sendAlert(tenantId: string, email: string, whatsappNumber:
       await transporter.sendMail({
         from: smtpFrom,
         to: email,
-        subject: `[CloudMon Alert] ${notification.status === 'resolved' ? 'Fixed: ' : 'Alert: '}${notification.monitoredItemName}`,
+        subject: `[AllClear Alert] ${notification.status === 'resolved' ? 'Fixed: ' : 'Alert: '}${notification.monitoredItemName}`,
         text: fullText,
       });
       console.log(`[Email Sent] Successful email dispatch to ${email}`);
@@ -228,7 +228,7 @@ export function postJson(
           headers: {
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(data),
-            'User-Agent': 'AllClear-Notifier/1.1',
+            'User-Agent': 'AllClear-Notifier/2.1',
             ...customHeaders,
           },
           timeout: 5000,
