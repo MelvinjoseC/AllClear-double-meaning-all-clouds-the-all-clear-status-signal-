@@ -57,7 +57,13 @@ export function evaluateMetricsThresholds(
   const breaches: ThresholdBreach[] = [];
 
   const getRule = (metric: 'cpu' | 'memory' | 'disk' | 'network_errors' | 'tcp_connections') => {
-    const custom = customRules.find((r) => r.metric_name === metric && r.is_enabled !== false);
+    const enabledForMetric = customRules.filter(
+      (r) => r.metric_name === metric && r.is_enabled !== false
+    );
+    // Prioritize node-specific override rule before tenant-level default rule
+    const nodeSpecific = enabledForMetric.find((r) => Boolean(r.monitored_item_id));
+    const tenantDefault = enabledForMetric.find((r) => !r.monitored_item_id);
+    const custom = nodeSpecific || tenantDefault;
     if (custom) {
       return { warning: custom.warning_threshold, critical: custom.critical_threshold };
     }

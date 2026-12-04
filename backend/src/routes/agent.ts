@@ -3,7 +3,9 @@ import * as bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import pool, { adminQuery, withTenantClient } from '../db';
 import { CustomRequest, authenticateToken } from '../middleware/auth';
+import { auditRequest } from '../middleware/audit';
 import { evaluateMetricsThresholds, DEFAULT_THRESHOLDS } from '../services/thresholdEngine';
+import { VALID_METRIC_NAMES, isValidUuid } from '../utils/validation';
 
 const router = Router();
 
@@ -281,30 +283,133 @@ router.get('/thresholds/rules', authenticateToken, async (req: CustomRequest, re
   }
 });
 
-// POST /api/agent/thresholds/rules (Create or update dynamic threshold rule)
+// POST /api/agent/thresholds/rules (Create dynamic threshold rule)
 router.post('/thresholds/rules', authenticateToken, async (req: CustomRequest, res: Response) => {
   const user = req.user!;
-  const { monitored_item_id, metric_name, warning_threshold, critical_threshold } = req.body;
+  const { monitored_item_id, metric_name, warning_threshold, critical_threshold, duration_seconds = 60 } = req.body;
 
   if (!metric_name || warning_threshold === undefined || critical_threshold === undefined) {
     return res.status(400).json({ error: 'metric_name, warning_threshold, and critical_threshold are required.' });
+  }
+
+  if (!(VALID_METRIC_NAMES as readonly string[]).includes(metric_name)) {
+    return res.status(400).json({ error: `Unsupported metric_name. Expected one of: ${VALID_METRIC_NAMES.join(', ')}` });
+  }
+
+  if (monitored_item_id && !isValidUuid(monitored_item_id)) {
+    return res.status(400).json({ error: 'Invalid monitored_item_id format.' });
+  }
+
+  const warn = Number(warning_threshold);
+  const crit = Number(critical_threshold);
+  if (Number.isNaN(warn) || Number.isNaN(crit) || warn < 0 || crit < 0) {
+    return res.status(400).json({ error: 'Thresholds must be non-negative numbers.' });
+  }
+  if (metric_name !== 'ssl_days' && warn >= crit) {
+    return res.status(400).json({ error: 'warning_threshold must be strictly less than critical_threshold.' });
   }
 
   try {
     const rule = await withTenantClient(user.tenantId, async (client) => {
       const insertRes = await client.query(
         `INSERT INTO alert_threshold_rules 
-          (tenant_id, monitored_item_id, metric_name, warning_threshold, critical_threshold)
-         VALUES ($1, $2, $3, $4, $5)
+          (tenant_id, monitored_item_id, metric_name, warning_threshold, critical_threshold, duration_seconds)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
-        [user.tenantId, monitored_item_id || null, metric_name, warning_threshold, critical_threshold]
+        [user.tenantId, monitored_item_id || null, metric_name, warn, crit, Math.max(10, Number(duration_seconds) || 60)]
       );
       return insertRes.rows[0];
+    });
+
+    await auditRequest(req, 'CREATE_THRESHOLD_RULE', 'threshold_rule', rule.id, {
+      metric_name,
+      warning_threshold: warn,
+      critical_threshold: crit,
     });
 
     return res.status(201).json({ status: 'success', rule });
   } catch (err) {
     console.error('Create threshold rule failed:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PUT /api/agent/thresholds/rules/:id (Update dynamic threshold rule)
+router.put('/thresholds/rules/:id', authenticateToken, async (req: CustomRequest, res: Response) => {
+  const user = req.user!;
+  const { id } = req.params;
+  const { warning_threshold, critical_threshold, is_enabled } = req.body;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid threshold rule ID.' });
+  }
+
+  const warn = Number(warning_threshold);
+  const crit = Number(critical_threshold);
+  if (Number.isNaN(warn) || Number.isNaN(crit) || warn < 0 || crit < 0) {
+    return res.status(400).json({ error: 'Thresholds must be non-negative numbers.' });
+  }
+
+  try {
+    const updated = await withTenantClient(user.tenantId, async (client) => {
+      const dbRes = await client.query(
+        `UPDATE alert_threshold_rules
+         SET warning_threshold = $1,
+             critical_threshold = $2,
+             is_enabled = COALESCE($3, is_enabled)
+         WHERE id = $4
+         RETURNING *`,
+        [warn, crit, typeof is_enabled === 'boolean' ? is_enabled : null, id]
+      );
+      return dbRes.rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Threshold rule not found or unauthorized.' });
+    }
+
+    await auditRequest(req, 'UPDATE_THRESHOLD_RULE', 'threshold_rule', id, {
+      warning_threshold: warn,
+      critical_threshold: crit,
+      is_enabled: updated.is_enabled,
+    });
+
+    return res.status(200).json({ status: 'success', rule: updated });
+  } catch (err) {
+    console.error('Update threshold rule failed:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE /api/agent/thresholds/rules/:id (Delete dynamic threshold rule)
+router.delete('/thresholds/rules/:id', authenticateToken, async (req: CustomRequest, res: Response) => {
+  const user = req.user!;
+  const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ error: 'Invalid threshold rule ID.' });
+  }
+
+  try {
+    const deleted = await withTenantClient(user.tenantId, async (client) => {
+      const dbRes = await client.query(
+        'DELETE FROM alert_threshold_rules WHERE id = $1 RETURNING *',
+        [id]
+      );
+      return dbRes.rows[0];
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ error: 'Threshold rule not found or unauthorized.' });
+    }
+
+    await auditRequest(req, 'DELETE_THRESHOLD_RULE', 'threshold_rule', id, {
+      metric_name: deleted.metric_name,
+    });
+
+    return res.status(200).json({ message: 'Threshold rule deleted.' });
+  } catch (err) {
+    console.error('Delete threshold rule failed:', err);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
