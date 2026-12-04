@@ -26,6 +26,7 @@ flowchart TD
         RLS["PostgreSQL 16 Database<br/>(Row Level Security Isolation)"]
         AUDIT["Audit Trail Engine<br/>(RLS-Protected Compliance Trail)"]
         THRESH["Dynamic Threshold Engine<br/>(Tenant & Node Overrides)"]
+        SLO["Operational Readiness & MTTR<br/>(GET /api/slo/summary)"]
         PROM["Prometheus TSDB<br/>(Scraping & Metric Storage)"]
         AM["Prometheus Alertmanager<br/>(Deduplication & Routing)"]
         SSL["TLS Handshake & SAN Prober<br/>(A+ to F Security Grading)"]
@@ -119,6 +120,8 @@ sequenceDiagram
 - `ssl_certificates`: Isolated per tenant.
 - `maintenance_windows`: Suppresses alerting for specific tenant nodes.
 - `notification_channels`: Configures webhooks and chat targets per tenant.
+- `alert_threshold_rules`: Stores per-tenant and per-node threshold overrides.
+- `audit_logs`: Tamper-evident compliance trail with CSV/JSON export.
 
 ---
 
@@ -127,14 +130,15 @@ sequenceDiagram
 The AllClear Linux agent (`agent/agent.py`) is written in pure Python 3 with **zero third-party dependencies** (`pip` not required):
 
 - **CPU Utilization**: Computes delta between total CPU ticks and idle ticks across successive sample windows via `/proc/stat`.
-- **Memory Utilization**: Reads `/proc/meminfo` extracting `MemTotal`, `MemFree`, `Buffers`, and `Cached` to calculate true Linux buffer/cache memory consumption.
+- **Memory & Swap Utilization**: Reads `/proc/meminfo` extracting `MemTotal`, `MemFree`, `Buffers`, `Cached`, `SwapTotal`, and `SwapFree` to calculate true Linux buffer/cache and swap consumption.
+- **System Load Average**: Reads `/proc/loadavg` for 1m, 5m, and 15m load averages with `os.getloadavg()` and cross-platform fallback.
 - **Disk Utilization**: Calculates storage usage using `os.statvfs` with seamless fallback to `shutil.disk_usage` for cross-platform resilience.
 - **Network I/O**: Parses `/proc/net/dev` calculating rolling receive/transmit transfer rates (`KB/s`) and tracking network packet errors.
 - **Disk I/O Throughput**: Parses `/proc/diskstats` measuring sector read/write throughput in real time.
-- **Process Discovery**: Discovers running systemd / Docker processes (`nginx`, `postgres`, `redis`, `docker`) through `/proc/[pid]/cmdline`.
+- **Process Discovery**: Discovers running systemd / Docker processes (`nginx`, `postgres`, `redis`, `docker`) through `/proc/[pid]/comm` and `/proc/[pid]/stat`.
 - **CLI Diagnostics**:
   - `--version`: Reports agent build information.
-  - `--dry-run`: Runs a single telemetry collection and prints formatted payload to stdout without network transmission.
+  - `--dry-run [--json]`: Runs a single telemetry collection and prints formatted JSON payload to stdout without network transmission.
   - `--test-config`: Validates API endpoint connectivity and token formatting.
 
 ---
@@ -149,6 +153,7 @@ The AllClear Linux agent (`agent/agent.py`) is written in pure Python 3 with **z
 | **Information Disclosure** | Cross-tenant data leakage via SQL query injection | PostgreSQL `FORCE ROW LEVEL SECURITY` on all tenant-facing tables. Security definer functions strictly parameterized with UUID casting. |
 | **Denial of Service** | Agent report spam flooding backend API | Token-keyed rate limiting (capped at 1 report per 10 seconds per unique node). |
 | **Elevation of Privilege** | Tenant attempting to claim admin bypass | Strict separation between tenant pool client (`withTenantClient`) and admin internal queries (`adminQuery`). |
+| **SSRF (Server-Side Request Forgery)** | Malicious URL probes targeting IMDS (`169.254.169.254`) or loopback | `validateExternalUrl` blocks non-HTTP(S) schemes, embedded credentials, `.internal`/`.local` domains, loopback, link-local, and RFC1918 private IPs. |
 
 ---
 
